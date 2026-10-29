@@ -1,0 +1,17 @@
+{
+  "name": "dental-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // Reminder job (WhatsApp). Cloudflare Free allows 5 cron triggers per account.
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "dental-files" }],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "INVENTORY_ADDON_ENABLED": "false",
+    "CORS_ORIGINS": ""
+  }
+  // Secrets (set with `wrangler secret put <NAME>`):
+  //   DATABASE_URL, JWT_SECRET_KEY, PIN_PEPPER, WATI_API_URL, WATI_API_TOKEN
+}

@@ -2,7 +2,8 @@
 
 This workspace is now split into:
 
-- `backend/`: FastAPI backend, database migrations, seed script, tests
+- `api/`: Hono + Cloudflare Workers + Drizzle port of the backend, designed to run on free tiers (Workers, Neon, R2). See [api/README.md](api/README.md).
+- `backend/`: original FastAPI backend, database migrations, seed script, tests
 - `frontend/`: Flutter Android app for doctors and staff
 
 The detailed reference guides remain at the repo root:
