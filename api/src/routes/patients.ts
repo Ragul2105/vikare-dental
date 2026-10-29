@@ -27,7 +27,7 @@ export const patientRoutes = new Hono<AppEnv>()
     return c.json(await toVisitResponses(db, c.env, rows));
   })
   .get("/:patient_id", validate("param", idParam), async (c) =>
-    c.json(serialize.patient(await patients.getPatient(c.get("db"), c.req.valid("param").patient_id))),
+    c.json(serialize.patient(await patients.getPatientDetail(c.get("db"), c.req.valid("param").patient_id))),
   )
   .patch("/:patient_id", validate("param", idParam), validate("json", patientUpdate), async (c) =>
     c.json(

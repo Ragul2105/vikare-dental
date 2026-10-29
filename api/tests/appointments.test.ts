@@ -109,19 +109,23 @@ describe("appointments", () => {
 
   it("enforces the status state machine and records the cancel reason", async () => {
     const { admin, patient } = await setup();
-    const a = await (await post("/appointments", { ...slot(patient.id, "2026-05-10T10:00:00+05:30"), notes: "Bring X-ray" }, admin.token)).json();
+    // Future dates: appointments whose end time has passed are completed automatically.
+    const a = await (await post("/appointments", { ...slot(patient.id, "2099-05-10T10:00:00+05:30"), notes: "Bring X-ray" }, admin.token)).json();
 
     expect((await patch(`/appointments/${a.id}`, { status: "in_progress" }, admin.token)).status).toBe(200);
     expect((await patch(`/appointments/${a.id}`, { status: "completed" }, admin.token)).status).toBe(200);
-    const back = await patch(`/appointments/${a.id}`, { status: "scheduled" }, admin.token);
-    expect(back.status).toBe(422);
-    expect((await back.json()).message).toContain("completed -> scheduled");
+    // A completed appointment can be reopened.
+    expect((await patch(`/appointments/${a.id}`, { status: "scheduled" }, admin.token)).status).toBe(200);
     expect((await patch(`/appointments/${a.id}`, { status: "bogus" }, admin.token)).status).toBe(422);
 
-    const b = await (await post("/appointments", { ...slot(patient.id, "2026-05-10T12:00:00+05:30"), notes: "Bring X-ray" }, admin.token)).json();
+    const b = await (await post("/appointments", { ...slot(patient.id, "2099-05-10T12:00:00+05:30"), notes: "Bring X-ray" }, admin.token)).json();
     expect((await del(`/appointments/${b.id}?reason=patient+unwell`, admin.token)).status).toBe(200);
     const after = await (await get(`/appointments/${b.id}`, admin.token)).json();
     expect(after).toMatchObject({ status: "cancelled", notes: "Bring X-ray\nCancelled: patient unwell" });
+    // A cancelled appointment stays cancelled.
+    const reopen = await patch(`/appointments/${b.id}`, { status: "scheduled" }, admin.token);
+    expect(reopen.status).toBe(422);
+    expect((await reopen.json()).message).toContain("cancelled -> scheduled");
   });
 
   it("rejects deleted or unknown patients and bad durations", async () => {

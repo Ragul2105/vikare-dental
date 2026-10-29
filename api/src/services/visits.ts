@@ -56,6 +56,9 @@ export async function toVisitResponses(db: Conn, env: Bindings, rows: VisitRow[]
     visit_date: v.visitDate,
     notes: v.notes,
     diagnosis: v.diagnosis,
+    follow_up_required: v.followUpRequired,
+    follow_up_date: v.followUpDate,
+    follow_up_notes: v.followUpNotes,
     photos: photoViews.filter((p) => p.visitId === v.id).map((p) => p.view),
     treatments: treatments
       .filter((t) => t.row.visitId === v.id)
@@ -126,6 +129,9 @@ export async function createVisit(
     diagnosis?: string | null;
     treatment_ids: string[];
     medication_items: MedicationItem[];
+    follow_up_required?: boolean;
+    follow_up_date?: string | null;
+    follow_up_notes?: string | null;
   },
   createdBy: string,
 ) {
@@ -148,6 +154,9 @@ export async function createVisit(
         visitDate: data.visit_date,
         notes: data.notes,
         diagnosis: data.diagnosis,
+        followUpRequired: data.follow_up_required ?? false,
+        followUpDate: data.follow_up_date,
+        followUpNotes: data.follow_up_notes,
         createdBy,
       })
       .returning({ id: visits.id });
@@ -171,11 +180,21 @@ export async function updateVisit(
     diagnosis?: string | null;
     treatment_ids?: string[];
     medication_items?: MedicationItem[];
+    follow_up_required?: boolean | null;
+    follow_up_date?: string | null;
+    follow_up_notes?: string | null;
   },
 ) {
   await db.transaction(async (tx) => {
     await getVisitRow(tx, id);
-    const values = compact({ notes: data.notes, diagnosis: data.diagnosis });
+    const values = compact({
+      notes: data.notes,
+      diagnosis: data.diagnosis,
+      // NOT NULL column: an explicit null from the client means "leave unchanged".
+      followUpRequired: data.follow_up_required ?? undefined,
+      followUpDate: data.follow_up_date,
+      followUpNotes: data.follow_up_notes,
+    });
     if (Object.keys(values).length > 0) {
       await tx.update(visits).set(values).where(eq(visits.id, id));
     } else {

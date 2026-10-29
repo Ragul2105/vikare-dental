@@ -137,8 +137,26 @@ class Layout {
 }
 
 async function buildPdf(data: {
-  patient: { name: string; patientUid: string; mobile: string };
-  visit: { visitDate: string; diagnosis: string | null; notes: string | null };
+  patient: {
+    name: string;
+    patientUid: string;
+    mobile: string;
+    age: number | null;
+    gender: string | null;
+    bloodType: string | null;
+    allergies: string | null;
+    medicalHistory: string | null;
+    currentMedications: string | null;
+    pastDentalHistory: string | null;
+  };
+  visit: {
+    visitDate: string;
+    diagnosis: string | null;
+    notes: string | null;
+    followUpRequired: boolean;
+    followUpDate: string | null;
+    followUpNotes: string | null;
+  };
   treatments: string[];
   medications: { name: string; dosage: string; quantity: number }[];
 }): Promise<Uint8Array> {
@@ -148,18 +166,28 @@ async function buildPdf(data: {
   const l = new Layout(pdf, font, bold);
 
   const now = new Date();
-  l.line("Dental Clinic Prescription", { size: 22, bold: true });
+  l.line("Vikare Dental Clinic Visit Record", { size: 22, bold: true });
   l.line(`Generated at ${formatIndiaDate(now)} ${formatIndiaTime12h(now)} IST`, { size: 10, color: MUTED });
 
   l.heading("Patient");
   l.field("Name", data.patient.name);
   l.field("Patient ID", data.patient.patientUid);
   l.field("Mobile", data.patient.mobile);
+  l.field("Age / Gender", `${data.patient.age ?? "N/A"} / ${data.patient.gender ?? "N/A"}`);
+  l.field("Blood Type", data.patient.bloodType || "N/A");
+  l.field("Allergies", data.patient.allergies || "N/A");
+  l.field("Medical History", data.patient.medicalHistory || "N/A");
+  l.field("Current Medications", data.patient.currentMedications || "N/A");
+  l.field("Past Dental History", data.patient.pastDentalHistory || "N/A");
 
   l.heading("Visit");
   l.field("Date", formatDateString(data.visit.visitDate));
   l.field("Diagnosis", data.visit.diagnosis || "N/A");
   l.field("Notes", data.visit.notes || "N/A");
+  if (data.visit.followUpRequired) {
+    l.field("Follow-up Date", data.visit.followUpDate ? formatDateString(data.visit.followUpDate) : "Date pending");
+    l.field("Follow-up Notes", data.visit.followUpNotes || "N/A");
+  }
 
   l.heading("Treatments");
   if (data.treatments.length) data.treatments.forEach((t) => l.line(`-  ${t}`, { x: PAGE.margin + 8 }));

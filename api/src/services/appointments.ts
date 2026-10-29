@@ -1,42 +1,70 @@
-import { and, asc, eq, gte, gt, lt, notInArray } from "drizzle-orm";
+import { and, asc, eq, gte, gt, lt, notInArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
-import { appointments, patients } from "../db/schema";
+import { appointments, patients, users } from "../db/schema";
+import type { Bindings } from "../env";
 import { conflict, notFound, unprocessable } from "../lib/errors";
 import { indiaRangeBounds, parseIndiaDateTime } from "../lib/time";
+import { logEvent } from "../middleware/core";
+import { sendAppointmentConfirmation } from "./whatsapp";
 import { compact, first } from "./types";
 
 const VALID_STATUSES = ["scheduled", "in_progress", "completed", "cancelled", "no_show"];
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   scheduled: ["scheduled", "in_progress", "completed", "cancelled", "no_show"],
   in_progress: ["in_progress", "completed", "cancelled", "no_show"],
-  completed: ["completed"],
+  completed: ["scheduled", "completed", "cancelled", "no_show"],
   cancelled: ["cancelled"],
   no_show: ["no_show"],
 };
 const MAX_DURATION_MIN = 480;
 
-export type AppointmentWithPatient = { appointment: typeof appointments.$inferSelect; patientName: string | null };
+export type AppointmentWithPatient = {
+  appointment: typeof appointments.$inferSelect;
+  patientName: string | null;
+  practitionerName: string | null;
+};
 
-async function fetchOne(db: Db, id: string): Promise<AppointmentWithPatient> {
-  const row = first(
-    await db
-      .select({ appointment: appointments, patientName: patients.name })
-      .from(appointments)
-      .leftJoin(patients, eq(patients.id, appointments.patientId))
-      .where(eq(appointments.id, id)),
-  );
+const practitioner = alias(users, "practitioner");
+const withNames = (db: Db) =>
+  db
+    .select({ appointment: appointments, patientName: patients.name, practitionerName: practitioner.name })
+    .from(appointments)
+    .leftJoin(patients, eq(patients.id, appointments.patientId))
+    .leftJoin(practitioner, eq(practitioner.id, appointments.assignedPractitionerId));
+
+/** Scheduled appointments whose end time has passed become completed. */
+export async function autoCompleteDue(db: Db) {
+  await db
+    .update(appointments)
+    .set({ status: "completed" })
+    .where(
+      and(
+        eq(appointments.status, "scheduled"),
+        sql`${appointments.scheduledAt} + ${appointments.durationMinutes} * interval '1 minute' <= now()`,
+      ),
+    );
+}
+
+async function fetchOne(db: Db, id: string, autoComplete = true): Promise<AppointmentWithPatient> {
+  if (autoComplete) await autoCompleteDue(db);
+  const row = first(await withNames(db).where(eq(appointments.id, id)));
   if (!row) throw notFound("Appointment not found");
   return row;
 }
 
 export const getAppointment = fetchOne;
 
+async function ensurePractitioner(db: Db, id: string | null | undefined) {
+  if (!id) return;
+  const user = first(await db.select({ isActive: users.isActive }).from(users).where(eq(users.id, id)));
+  if (!user || !user.isActive) throw notFound("Practitioner not found");
+}
+
 export async function listAppointments(db: Db, targetDate: string, range: "day" | "week") {
   const [start, end] = indiaRangeBounds(targetDate, range === "day" ? 1 : 7);
-  const items = await db
-    .select({ appointment: appointments, patientName: patients.name })
-    .from(appointments)
-    .leftJoin(patients, eq(patients.id, appointments.patientId))
+  await autoCompleteDue(db);
+  const items = await withNames(db)
     .where(and(gte(appointments.scheduledAt, start), lt(appointments.scheduledAt, end)))
     .orderBy(asc(appointments.scheduledAt));
   return { items, range, date: targetDate };
@@ -79,11 +107,20 @@ function validateTransition(current: string, next: string) {
 
 export async function createAppointment(
   db: Db,
-  data: { patient_id: string; scheduled_at: string; duration_minutes: number; reason?: string | null; notes?: string | null },
+  env: Bindings,
+  data: {
+    patient_id: string;
+    scheduled_at: string;
+    duration_minutes: number;
+    reason?: string | null;
+    notes?: string | null;
+    assigned_practitioner_id?: string | null;
+  },
   createdBy: string,
 ) {
   const patient = first(await db.select().from(patients).where(eq(patients.id, data.patient_id)));
   if (!patient || patient.isDeleted) throw notFound("Patient not found");
+  await ensurePractitioner(db, data.assigned_practitioner_id);
 
   const scheduledAt = parseIndiaDateTime(data.scheduled_at);
   await checkConflict(db, scheduledAt, data.duration_minutes);
@@ -97,10 +134,17 @@ export async function createAppointment(
       status: "scheduled",
       reason: data.reason,
       notes: data.notes,
+      assignedPractitionerId: data.assigned_practitioner_id,
       createdBy,
     })
     .returning();
-  return fetchOne(db, row.id);
+  // A failed confirmation must never fail the booking.
+  try {
+    await sendAppointmentConfirmation(db, env, patient, row);
+  } catch (err) {
+    logEvent("warn", "appointment_confirmation_send_failed", { appointment_id: row.id, error: String(err) });
+  }
+  return fetchOne(db, row.id, false);
 }
 
 export async function updateAppointment(
@@ -112,6 +156,7 @@ export async function updateAppointment(
     status?: string;
     reason?: string | null;
     notes?: string | null;
+    assigned_practitioner_id?: string | null;
   },
 ) {
   const { appointment } = await fetchOne(db, id);
@@ -121,14 +166,22 @@ export async function updateAppointment(
   if (newStart.getTime() !== appointment.scheduledAt.getTime() || newDuration !== appointment.durationMinutes) {
     await checkConflict(db, newStart, newDuration, appointment.id);
   }
-  if (data.status !== undefined) validateTransition(appointment.status, data.status);
+
+  // Moving a finished appointment to a new time reopens it.
+  let status = data.status;
+  if (data.scheduled_at && status === undefined && ["completed", "cancelled", "no_show"].includes(appointment.status)) {
+    status = "scheduled";
+  }
+  if (status !== undefined) validateTransition(appointment.status, status);
+  if (data.assigned_practitioner_id !== undefined) await ensurePractitioner(db, data.assigned_practitioner_id);
 
   const values = compact({
     scheduledAt: data.scheduled_at ? newStart : undefined,
     durationMinutes: data.duration_minutes,
-    status: data.status,
+    status,
     reason: data.reason,
     notes: data.notes,
+    assignedPractitionerId: data.assigned_practitioner_id,
   });
   if (Object.keys(values).length > 0) {
     await db.update(appointments).set(values).where(eq(appointments.id, id));

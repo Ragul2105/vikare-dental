@@ -20,11 +20,26 @@ async function ensureUniqueName(db: Db, name: string) {
 
 export const listStaff = (db: Db) => db.select().from(users).orderBy(asc(users.name));
 
-export async function createStaff(db: Db, env: Bindings, data: { name: string; role: string; pin: string }) {
+type StaffProfile = { email?: string | null; mobile?: string | null; job_title?: string | null; schedule?: string | null };
+
+const profileColumns = (d: StaffProfile) => ({
+  email: d.email,
+  mobile: d.mobile,
+  jobTitle: d.job_title,
+  schedule: d.schedule,
+});
+
+export async function createStaff(db: Db, env: Bindings, data: StaffProfile & { name: string; role: string; pin: string }) {
   await ensureUniqueName(db, data.name);
   const [row] = await db
     .insert(users)
-    .values({ name: data.name, role: data.role, pinHash: await hashPin(data.pin, env), isActive: true })
+    .values({
+      name: data.name,
+      role: data.role,
+      ...profileColumns(data),
+      pinHash: await hashPin(data.pin, env),
+      isActive: true,
+    })
     .returning();
   return row;
 }
@@ -32,11 +47,11 @@ export async function createStaff(db: Db, env: Bindings, data: { name: string; r
 export async function updateStaff(
   db: Db,
   id: string,
-  data: { name?: string; role?: string; is_active?: boolean },
+  data: StaffProfile & { name?: string; role?: string; is_active?: boolean },
 ) {
   const user = await getStaff(db, id);
   if (data.name !== undefined && data.name !== user.name) await ensureUniqueName(db, data.name);
-  const values = compact({ name: data.name, role: data.role, isActive: data.is_active });
+  const values = compact({ name: data.name, role: data.role, isActive: data.is_active, ...profileColumns(data) });
   if (Object.keys(values).length === 0) return user;
   const [row] = await db.update(users).set(values).where(eq(users.id, id)).returning();
   return row;

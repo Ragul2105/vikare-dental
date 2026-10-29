@@ -32,6 +32,10 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: varchar("name", { length: 100 }).notNull().unique(),
     role: varchar("role", { length: 20 }).notNull(),
+    email: varchar("email", { length: 255 }),
+    mobile: varchar("mobile", { length: 15 }),
+    jobTitle: varchar("job_title", { length: 100 }),
+    schedule: varchar("schedule", { length: 150 }),
     pinHash: varchar("pin_hash", { length: 255 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
     lastLoginAt: ts("last_login_at"),
@@ -55,7 +59,14 @@ export const patients = pgTable(
     whatsappEnabled: boolean("whatsapp_enabled").notNull().default(true),
     address: text("address"),
     medicalHistory: text("medical_history"),
+    currentMedications: text("current_medications"),
     allergies: text("allergies"),
+    bloodType: varchar("blood_type", { length: 10 }),
+    clinicalFlags: jsonb("clinical_flags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    wasHospitalized: boolean("was_hospitalized").notNull().default(false),
+    hospitalizationDate: date("hospitalization_date", { mode: "string" }),
+    hospitalizationReason: text("hospitalization_reason"),
+    pastDentalHistory: text("past_dental_history"),
     isDeleted: boolean("is_deleted").notNull().default(false),
     deletedAt: ts("deleted_at"),
     deletionReason: text("deletion_reason"),
@@ -84,6 +95,7 @@ export const appointments = pgTable(
     status: varchar("status", { length: 20 }).notNull().default("scheduled"),
     reason: text("reason"),
     notes: text("notes"),
+    assignedPractitionerId: uuid("assigned_practitioner_id").references(() => users.id),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),
@@ -92,6 +104,7 @@ export const appointments = pgTable(
   },
   (t) => [
     index("ix_appointments_patient_id").on(t.patientId),
+    index("ix_appointments_assigned_practitioner_id").on(t.assignedPractitionerId),
     index("ix_appointments_scheduled_at").on(t.scheduledAt),
     index("ix_appointments_status").on(t.status),
   ],
@@ -108,6 +121,9 @@ export const visits = pgTable(
     visitDate: date("visit_date", { mode: "string" }).notNull(),
     notes: text("notes"),
     diagnosis: text("diagnosis"),
+    followUpRequired: boolean("follow_up_required").notNull().default(false),
+    followUpDate: date("follow_up_date", { mode: "string" }),
+    followUpNotes: text("follow_up_notes"),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),

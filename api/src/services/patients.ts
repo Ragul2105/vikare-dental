@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { patients, visits } from "../db/schema";
+import { patients, users, visits } from "../db/schema";
 import { notFound } from "../lib/errors";
 import { compact, first, likeEscape, offset } from "./types";
 
@@ -11,7 +11,14 @@ type PatientInput = {
   gender?: string | null;
   address?: string | null;
   medical_history?: string | null;
+  current_medications?: string | null;
   allergies?: string | null;
+  blood_type?: string | null;
+  clinical_flags?: string[] | null;
+  was_hospitalized?: boolean | null;
+  hospitalization_date?: string | null;
+  hospitalization_reason?: string | null;
+  past_dental_history?: string | null;
   whatsapp_enabled?: boolean;
 };
 
@@ -22,13 +29,46 @@ const columns = (d: PatientInput) => ({
   gender: d.gender,
   address: d.address,
   medicalHistory: d.medical_history,
+  currentMedications: d.current_medications,
   allergies: d.allergies,
+  bloodType: d.blood_type,
+  // NOT NULL columns: an explicit null from the client means "leave unchanged".
+  clinicalFlags: d.clinical_flags ?? undefined,
+  wasHospitalized: d.was_hospitalized ?? undefined,
+  hospitalizationDate: d.hospitalization_date,
+  hospitalizationReason: d.hospitalization_reason,
+  pastDentalHistory: d.past_dental_history,
   whatsappEnabled: d.whatsapp_enabled,
 });
+
+type PatientRow = typeof patients.$inferSelect;
+
+/** Adds the date of the latest visit and the name of the user who recorded it. */
+export async function attachLatestVisit(db: Db, rows: PatientRow[]) {
+  if (rows.length === 0) return [];
+  const visitRows = await db
+    .select({ patientId: visits.patientId, visitDate: visits.visitDate, doctorName: users.name })
+    .from(visits)
+    .innerJoin(users, eq(users.id, visits.createdBy))
+    .where(inArray(visits.patientId, rows.map((r) => r.id)))
+    .orderBy(asc(visits.patientId), desc(visits.visitDate), desc(visits.createdAt));
+  const latest = new Map<string, { visitDate: string; doctorName: string }>();
+  for (const v of visitRows) if (!latest.has(v.patientId)) latest.set(v.patientId, v);
+  return rows.map((r) => ({
+    ...r,
+    lastVisitDate: latest.get(r.id)?.visitDate ?? null,
+    doctorName: latest.get(r.id)?.doctorName ?? null,
+  }));
+}
 
 export async function getPatient(db: Db, id: string) {
   const row = first(await db.select().from(patients).where(and(eq(patients.id, id), eq(patients.isDeleted, false))));
   if (!row) throw notFound("Patient not found");
+  return row;
+}
+
+export async function getPatientDetail(db: Db, id: string) {
+  const [row] = await attachLatestVisit(db, [await getPatient(db, id)]);
   return row;
 }
 
@@ -59,7 +99,7 @@ export async function listPatients(db: Db, search: string | undefined, page: num
     .orderBy(asc(patients.name))
     .offset(offset(page, pageSize))
     .limit(pageSize);
-  return { items, total, page, page_size: pageSize };
+  return { items: await attachLatestVisit(db, items), total, page, page_size: pageSize };
 }
 
 export async function updatePatient(db: Db, id: string, data: PatientInput) {

@@ -29,8 +29,10 @@ describe("patients", () => {
     const body = await (await post("/patients", newPatient({ age: 30, gender: "Female" }), admin.token)).json();
     expect(Object.keys(body).sort()).toEqual(
       [
-        "address", "age", "allergies", "created_at", "gender", "id", "is_deleted", "medical_history",
-        "mobile", "name", "patient_uid", "updated_at", "whatsapp_enabled",
+        "address", "age", "allergies", "blood_type", "clinical_flags", "created_at", "current_medications",
+        "doctor_name", "gender", "hospitalization_date", "hospitalization_reason", "id", "is_deleted",
+        "last_visit_date", "medical_history", "mobile", "name", "past_dental_history", "patient_uid",
+        "updated_at", "was_hospitalized", "whatsapp_enabled",
       ].sort(),
     );
     expect(body.whatsapp_enabled).toBe(true);

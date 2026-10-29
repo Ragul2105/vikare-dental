@@ -3,21 +3,27 @@ import { createDb } from "../db/client";
 import { appointments, patients, whatsappMessages } from "../db/schema";
 import type { Bindings } from "../env";
 import { logEvent } from "../middleware/core";
-import { buildReminderMessage, isWhatsappConfigured, sendSessionMessage, type ReminderType } from "../services/whatsapp";
+import {
+  buildReminderMessage,
+  deliveryMode,
+  sendSessionMessage,
+  type ReminderType,
+} from "../services/whatsapp";
 
 const MINUTE = 60_000;
 
-/** Reminder windows, wide enough that a 30-minute cron never skips an appointment. */
+/**
+ * One reminder, about 2 hours before the appointment. The window is 40 minutes wide so the
+ * 30-minute cron never skips an appointment (the unique index stops a second send).
+ */
 export function reminderWindows(now: Date): { type: ReminderType; from: Date; to: Date }[] {
   const at = (minutes: number) => new Date(now.getTime() + minutes * MINUTE);
-  return [
-    { type: "24h", from: at(23 * 60), to: at(25 * 60) },
-    { type: "1h", from: at(50), to: at(70) },
-  ];
+  return [{ type: "2h", from: at(100), to: at(140) }];
 }
 
 export async function runReminderJob(env: Bindings, now: Date = new Date()): Promise<{ sent: number; failed: number }> {
-  if (!isWhatsappConfigured(env)) {
+  const mode = deliveryMode(env);
+  if (mode === "off") {
     logEvent("info", "reminders_skipped", { reason: "WATI is not configured" });
     return { sent: 0, failed: 0 };
   }
@@ -56,16 +62,19 @@ export async function runReminderJob(env: Bindings, now: Date = new Date()): Pro
       );
 
       for (const { appointment, patient } of due) {
-        if (alreadySent.has(appointment.id) || !patient.whatsappEnabled) continue;
+        if (alreadySent.has(appointment.id)) continue;
         try {
-          await sendSessionMessage(
-            env,
-            patient.mobile,
-            buildReminderMessage(patient.name, appointment.scheduledAt, window.type),
-          );
+          const message = buildReminderMessage(patient.name, appointment.scheduledAt, window.type);
+          await sendSessionMessage(env, patient.mobile, message);
           await db
             .insert(whatsappMessages)
-            .values({ patientId: patient.id, appointmentId: appointment.id, messageType, status: "sent" })
+            .values({
+              patientId: patient.id,
+              appointmentId: appointment.id,
+              messageType,
+              status: "sent",
+              details: { delivery: mode, message },
+            })
             .onConflictDoNothing();
           sent++;
         } catch (err) {

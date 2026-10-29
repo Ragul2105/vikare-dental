@@ -10,7 +10,7 @@ describe("staff", () => {
     expect(created.status).toBe(201);
     const nurse = await created.json();
     expect(Object.keys(nurse).sort()).toEqual(
-      ["created_at", "id", "is_active", "last_login_at", "name", "role", "updated_at"].sort(),
+      ["created_at", "email", "id", "is_active", "job_title", "last_login_at", "mobile", "name", "role", "schedule", "updated_at"].sort(),
     );
 
     expect((await post("/staff", { name: "Nurse Meena", role: "staff", pin: "4321" }, admin.token)).status).toBe(409);

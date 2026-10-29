@@ -9,8 +9,8 @@ import { appointmentCreate, appointmentListQuery, appointmentUpdate, id, optiona
 import * as appointments from "../services/appointments";
 
 const idParam = z.object({ appointment_id: id });
-const view = ({ appointment, patientName }: appointments.AppointmentWithPatient) =>
-  serialize.appointment(appointment, patientName);
+const view = ({ appointment, patientName, practitionerName }: appointments.AppointmentWithPatient) =>
+  serialize.appointment(appointment, patientName, practitionerName);
 
 export const appointmentRoutes = new Hono<AppEnv>()
   .use(requireAuth)
@@ -20,7 +20,7 @@ export const appointmentRoutes = new Hono<AppEnv>()
     return c.json({ ...result, items: result.items.map(view) });
   })
   .post("/", validate("json", appointmentCreate), async (c) =>
-    c.json(view(await appointments.createAppointment(c.get("db"), c.req.valid("json"), c.get("user").id)), 201),
+    c.json(view(await appointments.createAppointment(c.get("db"), c.env, c.req.valid("json"), c.get("user").id)), 201),
   )
   .get("/:appointment_id", validate("param", idParam), async (c) =>
     c.json(view(await appointments.getAppointment(c.get("db"), c.req.valid("param").appointment_id))),

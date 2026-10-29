@@ -3,7 +3,7 @@ import { z } from "zod";
 // z.guid() accepts any 8-4-4-4-12 hex id, like Python's uuid.UUID (z.uuid() is stricter).
 export const id = z.guid();
 
-const pin = z.string().regex(/^\d{4,8}$/, "PIN must be 4-8 digits");
+const pin = z.string().regex(/^\d{4}$/, "PIN must be exactly 4 digits");
 const mobile = z.string().regex(/^\+?[0-9]{10,15}$/);
 const gender = z.enum(["Male", "Female", "Other"]);
 const isoDateTime = z.iso.datetime({ offset: true, local: true });
@@ -19,7 +19,14 @@ export const patientCreate = z.object({
   gender: gender.nullish(),
   address: z.string().nullish(),
   medical_history: z.string().nullish(),
+  current_medications: z.string().nullish(),
   allergies: z.string().nullish(),
+  blood_type: z.string().max(10).nullish(),
+  clinical_flags: z.array(z.string()).default([]),
+  was_hospitalized: z.boolean().default(false),
+  hospitalization_date: isoDate.nullish(),
+  hospitalization_reason: z.string().nullish(),
+  past_dental_history: z.string().nullish(),
   whatsapp_enabled: z.boolean().default(true),
 });
 
@@ -30,7 +37,14 @@ export const patientUpdate = z.object({
   gender: gender.nullish(),
   address: z.string().nullish(),
   medical_history: z.string().nullish(),
+  current_medications: z.string().nullish(),
   allergies: z.string().nullish(),
+  blood_type: z.string().max(10).nullish(),
+  clinical_flags: z.array(z.string()).nullish(),
+  was_hospitalized: z.boolean().nullish(),
+  hospitalization_date: isoDate.nullish(),
+  hospitalization_reason: z.string().nullish(),
+  past_dental_history: z.string().nullish(),
   whatsapp_enabled: z.boolean().optional(),
 });
 
@@ -56,6 +70,7 @@ export const appointmentCreate = z.object({
   duration_minutes: z.number().int().min(5).max(480),
   reason: z.string().max(500).nullish(),
   notes: z.string().max(2000).nullish(),
+  assigned_practitioner_id: id.nullish(),
 });
 
 export const appointmentUpdate = z.object({
@@ -64,6 +79,7 @@ export const appointmentUpdate = z.object({
   status: appointmentStatus.optional(),
   reason: z.string().max(500).nullish(),
   notes: z.string().max(2000).nullish(),
+  assigned_practitioner_id: id.nullish(),
 });
 
 export const appointmentListQuery = z.object({
@@ -85,6 +101,9 @@ export const visitCreate = z.object({
   diagnosis: z.string().nullish(),
   treatment_ids: z.array(id).default([]),
   medication_items: z.array(medicationItem).default([]),
+  follow_up_required: z.boolean().default(false),
+  follow_up_date: isoDate.nullish(),
+  follow_up_notes: z.string().nullish(),
 });
 
 export const visitUpdate = z.object({
@@ -92,18 +111,30 @@ export const visitUpdate = z.object({
   diagnosis: z.string().nullish(),
   treatment_ids: z.array(id).optional(),
   medication_items: z.array(medicationItem).optional(),
+  follow_up_required: z.boolean().nullish(),
+  follow_up_date: isoDate.nullish(),
+  follow_up_notes: z.string().nullish(),
 });
+
+const staffProfile = {
+  email: z.string().max(255).nullish(),
+  mobile: mobile.nullish(),
+  job_title: z.string().max(100).nullish(),
+  schedule: z.string().max(150).nullish(),
+};
 
 export const staffCreate = z.object({
   name: z.string().min(1).max(100),
   role: z.enum(["admin", "staff"]),
   pin,
+  ...staffProfile,
 });
 
 export const staffUpdate = z.object({
   name: z.string().min(1).max(100).optional(),
   role: z.enum(["admin", "staff"]).optional(),
   is_active: z.boolean().optional(),
+  ...staffProfile,
 });
 
 export const pinReset = z.object({ new_pin: pin });
