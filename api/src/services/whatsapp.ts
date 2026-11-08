@@ -59,7 +59,10 @@ export async function sendSessionMessage(env: Bindings, mobile: string, text: st
   if (!response.ok) throw new Error(`WATI responded ${response.status}`);
 }
 
-/** Texts the patient that a booking was made, and records it. Does nothing when WhatsApp is off. */
+/**
+ * Texts the patient that a booking was made, and records it. Does nothing when WhatsApp is off
+ * or the patient has opted out (whatsapp_enabled = false), the same rule the reminders follow.
+ */
 export async function sendAppointmentConfirmation(
   db: Db,
   env: Bindings,
@@ -67,7 +70,7 @@ export async function sendAppointmentConfirmation(
   appointment: typeof appointments.$inferSelect,
 ): Promise<void> {
   const mode = deliveryMode(env);
-  if (mode === "off") return;
+  if (mode === "off" || !patient.whatsappEnabled) return;
   const message = buildConfirmationMessage(patient.name, appointment.scheduledAt);
   await sendSessionMessage(env, patient.mobile, message);
   await db.insert(whatsappMessages).values({

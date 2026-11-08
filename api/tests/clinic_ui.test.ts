@@ -164,6 +164,25 @@ describe("appointments: practitioner, auto-complete, confirmation", () => {
     fetchSpy.mockRestore();
   });
 
+  it("sends no confirmation to a patient who opted out of WhatsApp", async () => {
+    const { admin } = await setup();
+    const optedOut = await (
+      await post("/patients", { name: "No WhatsApp", mobile: "+919876543299", whatsapp_enabled: false }, admin.token)
+    ).json();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const wati = { ...env, WATI_API_URL: "https://wati.example/acct", WATI_API_TOKEN: "tok" };
+    const { call } = await import("./helpers");
+    const res = await call("POST", "/appointments", {
+      token: admin.token,
+      json: { patient_id: optedOut.id, scheduled_at: FUTURE, duration_minutes: 30 },
+      env: wati,
+    });
+    expect(res.status).toBe(201);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await testDb.select().from(whatsappMessages)).toHaveLength(0);
+    fetchSpy.mockRestore();
+  });
+
   it("books fine, and logs nothing, when WhatsApp is not configured", async () => {
     const { admin, patient } = await setup();
     const res = await post("/appointments", { patient_id: patient.id, scheduled_at: FUTURE, duration_minutes: 30 }, admin.token);

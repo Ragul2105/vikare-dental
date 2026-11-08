@@ -35,6 +35,19 @@ npm test            # rebuilds the schema from drizzle/ and runs 66 tests
 npm run typecheck
 ```
 
+### Checking a running server (local or deployed)
+
+`scripts/e2e.mjs` drives every route over HTTP, as the Flutter app does. It creates its own data (names
+start with `E2E`) and uses the seeded accounts:
+
+```bash
+BASE=https://dental-api.<subdomain>.workers.dev ADMIN_PIN=... STAFF_PIN=... node scripts/e2e.mjs
+```
+
+`scripts/e2e-whatsapp.mjs` checks booking confirmations and the reminder cron against a mock WATI server
+(`WATI_API_URL` pointing at it, see the header of the script). Run both only against a database you can
+afford to leave test rows in.
+
 ### Changing the schema
 
 Edit `src/db/schema.ts`, then `npm run db:generate` and commit the new SQL file. CI fails if the
