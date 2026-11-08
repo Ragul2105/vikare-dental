@@ -143,7 +143,9 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Create a comprehensive digital health record for a new visitor.',
+                      isEditing
+                          ? "Update this patient's digital health record."
+                          : 'Create a comprehensive digital health record for a new visitor.',
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 24),

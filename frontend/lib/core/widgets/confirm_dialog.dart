@@ -45,13 +45,12 @@ class ConfirmDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(cancelLabel),
         ),
-        SizedBox(
-          width: 120,
-          child: AppButton(
-            label: confirmLabel,
-            onPressed: () => Navigator.of(context).pop(true),
-            expanded: false,
-          ),
+        // No fixed width: a long label such as "Cancel appointment" must size the
+        // button, and AlertDialog's action bar wraps if the dialog is narrow.
+        AppButton(
+          label: confirmLabel,
+          onPressed: () => Navigator.of(context).pop(true),
+          expanded: false,
         ),
       ],
       actionsPadding: const EdgeInsets.fromLTRB(

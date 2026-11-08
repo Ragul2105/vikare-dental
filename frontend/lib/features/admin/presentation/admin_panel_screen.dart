@@ -31,7 +31,9 @@ class AdminPanelScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
     if (user?.role != 'admin') {
-      return const Scaffold(
+      // Keep the app shell so the user can navigate away.
+      return const AppScaffold(
+        currentIndex: 3,
         body: AppEmptyState(
           icon: Icons.lock_outline_rounded,
           message: 'Admin access required.',

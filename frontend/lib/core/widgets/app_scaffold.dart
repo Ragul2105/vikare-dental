@@ -48,6 +48,14 @@ const _destinations = <_NavDestination>[
   ),
 ];
 
+/// Navigation entries for the signed-in user. Staff don't get the Admin entry.
+List<_NavDestination> _visibleDestinations(WidgetRef ref) {
+  final isAdmin = ref.watch(authControllerProvider).user?.role == 'admin';
+  return isAdmin
+      ? _destinations
+      : _destinations.where((d) => d.route != '/admin').toList();
+}
+
 class AppScaffold extends ConsumerWidget {
   const AppScaffold({
     super.key,
@@ -62,12 +70,16 @@ class AppScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final destinations = _visibleDestinations(ref);
     if (ScreenSize.isTablet(context)) {
       return Scaffold(
         backgroundColor: AppColors.canvas,
         body: Row(
           children: [
-            _ClinicSidebar(currentIndex: currentIndex),
+            _ClinicSidebar(
+              currentIndex: currentIndex,
+              destinations: destinations,
+            ),
             Expanded(
               child: Column(
                 children: [
@@ -91,9 +103,9 @@ class AppScaffold extends ConsumerWidget {
       ),
       floatingActionButton: floatingActionButton,
       bottomNavigationBar: BottomNavigationBar(
-        currentIndex: currentIndex,
-        onTap: (index) => context.go(_destinations[index].route),
-        items: _destinations
+        currentIndex: currentIndex.clamp(0, destinations.length - 1),
+        onTap: (index) => context.go(destinations[index].route),
+        items: destinations
             .map(
               (destination) => BottomNavigationBarItem(
                 icon: Icon(destination.icon),
@@ -108,9 +120,13 @@ class AppScaffold extends ConsumerWidget {
 }
 
 class _ClinicSidebar extends ConsumerWidget {
-  const _ClinicSidebar({required this.currentIndex});
+  const _ClinicSidebar({
+    required this.currentIndex,
+    required this.destinations,
+  });
 
   final int currentIndex;
+  final List<_NavDestination> destinations;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,8 +144,8 @@ class _ClinicSidebar extends ConsumerWidget {
               padding: EdgeInsets.fromLTRB(22, 20, 18, 28),
               child: _BrandMark(),
             ),
-            ...List.generate(_destinations.length, (index) {
-              final item = _destinations[index];
+            ...List.generate(destinations.length, (index) {
+              final item = destinations[index];
               final selected = index == currentIndex;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 2),

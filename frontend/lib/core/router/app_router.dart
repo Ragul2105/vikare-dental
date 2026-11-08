@@ -43,6 +43,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/dashboard';
       }
 
+      // Admin-only area: send staff back to the dashboard instead of a dead-end page.
+      if (location.startsWith('/admin') && authState.user?.role != 'admin') {
+        return '/dashboard';
+      }
+
       return null;
     },
     routes: [

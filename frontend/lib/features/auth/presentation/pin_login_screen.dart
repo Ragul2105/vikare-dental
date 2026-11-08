@@ -13,7 +13,12 @@ import '../../../core/widgets/snack_service.dart';
 import '../data/auth_repository.dart';
 import 'widgets/pin_pad.dart';
 
-final authUsersProvider = FutureProvider<List<UserSummary>>((ref) async {
+// autoDispose: the user list is fetched again each time a screen that shows it
+// (login, appointment form) is opened, so staff added meanwhile appear without
+// restarting the app.
+final authUsersProvider = FutureProvider.autoDispose<List<UserSummary>>((
+  ref,
+) async {
   final result = await AuthRepository(
     ref.read(publicApiClientProvider),
   ).listUsers();
