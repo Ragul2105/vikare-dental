@@ -2,6 +2,7 @@
 //
 //   BASE=https://dental-api.<subdomain>.workers.dev ADMIN_PIN=... STAFF_PIN=... node scripts/e2e.mjs
 //   (defaults to http://127.0.0.1:8787, the `npm run dev` address)
+//   ADMIN_NAME / STAFF_NAME pick the seeded accounts (defaults "Dr. Admin" / "Front Desk").
 //
 // It uses the seeded "Dr. Admin" and "Front Desk" accounts and creates its own data (names
 // prefixed "E2E"). It never deletes anything except what it creates through the API, and
@@ -9,6 +10,9 @@
 const BASE = (process.env.BASE ?? "http://127.0.0.1:8787").replace(/\/$/, "");
 const API = `${BASE}/api/v1`;
 const ADMIN_PIN = process.env.ADMIN_PIN ?? "1234"; // PINs are exactly 4 digits
+// The seeded accounts, picked by name so extra users in the database don't change which one is used.
+const ADMIN_NAME = process.env.ADMIN_NAME ?? "Dr. Admin";
+const STAFF_NAME = process.env.STAFF_NAME ?? "Front Desk";
 const STAFF_PIN = process.env.STAFF_PIN ?? "5678";
 const RUN = Math.random().toString(36).slice(2, 7);
 const SKIP_FILES = process.env.SKIP_FILES === "1"; // when R2 isn't available yet
@@ -88,8 +92,13 @@ await step("GET /auth/users lists active users without secrets", async () => {
   const users = r.data.items;
   ok(users.length >= 2, "expected the seeded users");
   ok(users.every((u) => Object.keys(u).sort().join() === "id,name,role"), "unexpected user fields");
-  adminId = users.find((u) => u.role === "admin").id;
-  staffId = users.find((u) => u.role === "staff").id;
+  const byName = (name) => {
+    const u = users.find((x) => x.name === name);
+    ok(u, `seeded user "${name}" not found (set ADMIN_NAME / STAFF_NAME)`);
+    return u.id;
+  };
+  adminId = byName(ADMIN_NAME);
+  staffId = byName(STAFF_NAME);
 });
 await step("login with a wrong PIN is 401", async () => eq((await login(adminId, "0000")).status, 401, "status"));
 await step("login with a malformed PIN is 422 VALIDATION_ERROR", async () => {
@@ -455,18 +464,36 @@ await step("prescription for an unknown visit is 404", async () => {
 section("Dashboard, logs, delete");
 await step("GET /dashboard/summary counts today's appointments", async () => {
   const today = day(0);
-  const a = await call("POST", "/appointments", { token: staff, json: { patient_id: patientId, scheduled_at: `${today}T23:00:00+05:30`, duration_minutes: 20 } });
-  const r = await call("GET", "/dashboard/summary", { token: staff });
-  eq(r.status, 200, "status");
-  eq(r.data.today, today, "today");
-  ok(r.data.total_patients >= 6 && r.data.total_staff >= 2, "counts");
-  ok(r.data.appointments.some((x) => x.id === a.data.id && x.patient_name === `E2E Patient ${RUN}`), "today's appointment missing");
-  ok(Number.isInteger(r.data.completed_today), "completed_today");
-  ok(r.data.new_patients_this_month >= 6, `new_patients_this_month ${r.data.new_patients_this_month}`);
-  ok(Array.isArray(r.data.top_treatments) && r.data.top_treatments.some((t) => t.name === tName), "top_treatments should include the treatment used in the e2e visit");
-  eq(r.data.appointment_trend.length, 6, "trend months");
-  ok(r.data.appointment_trend.every((m) => typeof m.month === "string" && Number.isInteger(m.count)), "trend shape");
-  await call("DELETE", `/appointments/${a.data.id}?reason=e2e+cleanup`, { token: staff });
+  // A random slot (retrying on conflict) so an appointment left by an interrupted earlier run can't block this one.
+  let a;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const minuteOfDay = 5 * Math.floor(Math.random() * 280); // 00:00-23:15 in 5-minute steps
+    const hh = String(Math.floor(minuteOfDay / 60)).padStart(2, "0");
+    const mm = String(minuteOfDay % 60).padStart(2, "0");
+    a = await call("POST", "/appointments", { token: staff, json: { patient_id: patientId, scheduled_at: `${today}T${hh}:${mm}:00+05:30`, duration_minutes: 5 } });
+    if (a.status !== 409) break;
+  }
+  try {
+    eq(a.status, 201, `creating today's appointment (${JSON.stringify(a.data)})`);
+    const r = await call("GET", "/dashboard/summary", { token: staff });
+    eq(r.status, 200, "status");
+    eq(r.data.today, today, "today");
+    ok(r.data.total_patients >= 6 && r.data.total_staff >= 2, "counts");
+    ok(r.data.appointments.some((x) => x.id === a.data.id && x.patient_name === `E2E Patient ${RUN}`), "today's appointment missing");
+    ok(Number.isInteger(r.data.completed_today), "completed_today");
+    ok(r.data.new_patients_this_month >= 6, `new_patients_this_month ${r.data.new_patients_this_month}`);
+    // Only the top 5 are returned and ties sort by name, so on a database with many one-off treatments
+    // ours may not appear. It must either be listed, or the list must be full of treatments used at least as often.
+    const top = r.data.top_treatments;
+    ok(Array.isArray(top) && top.length <= 5, "top_treatments shape");
+    ok(top.every((t, i) => i === 0 || top[i - 1].count >= t.count), "top_treatments should be sorted by count, descending");
+    ok(top.some((t) => t.name === tName) || (top.length === 5 && top[4].count >= 1), "the treatment used in the e2e visit is neither listed nor outranked");
+    eq(r.data.appointment_trend.length, 6, "trend months");
+    ok(r.data.appointment_trend.every((m) => typeof m.month === "string" && Number.isInteger(m.count)), "trend shape");
+  } finally {
+    // Free the slot even if an assertion above failed.
+    if (a.data?.id) await call("DELETE", `/appointments/${a.data.id}?reason=e2e+cleanup`, { token: staff });
+  }
 });
 await step("GET /activity-logs records mutations and paginates", async () => {
   const r = await call("GET", "/activity-logs?page=1&page_size=5", { token: admin });
