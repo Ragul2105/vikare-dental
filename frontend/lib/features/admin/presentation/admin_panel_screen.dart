@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_response.dart';
@@ -33,7 +34,6 @@ class AdminPanelScreen extends ConsumerWidget {
     if (user?.role != 'admin') {
       // Keep the app shell so the user can navigate away.
       return const AppScaffold(
-        currentIndex: 3,
         body: AppEmptyState(
           icon: Icons.lock_outline_rounded,
           message: 'Admin access required.',
@@ -46,7 +46,6 @@ class AdminPanelScreen extends ConsumerWidget {
     final medicationsState = ref.watch(medicationsProvider);
 
     return AppScaffold(
-      currentIndex: 3,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
@@ -439,6 +438,7 @@ class AdminPanelScreen extends ConsumerWidget {
                   controller: pinController,
                   label: 'PIN',
                   keyboardType: TextInputType.number,
+                  inputFormatters: [LengthLimitingTextInputFormatter(4)],
                   obscureText: true,
                 ),
               ] else ...[
@@ -555,6 +555,7 @@ class AdminPanelScreen extends ConsumerWidget {
               controller: pinController,
               label: 'New PIN',
               keyboardType: TextInputType.number,
+              inputFormatters: [LengthLimitingTextInputFormatter(4)],
               obscureText: true,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -562,6 +563,7 @@ class AdminPanelScreen extends ConsumerWidget {
               controller: confirmController,
               label: 'Confirm PIN',
               keyboardType: TextInputType.number,
+              inputFormatters: [LengthLimitingTextInputFormatter(4)],
               obscureText: true,
             ),
             const SizedBox(height: AppSpacing.lg),

@@ -21,39 +21,40 @@ import '../domain/patient_models.dart';
 final patientSearchProvider = StateProvider<String>((ref) => '');
 final patientPageProvider = StateProvider<int>((ref) => 1);
 
-final patientListProvider = FutureProvider<PaginatedResponse<Patient>>((
-  ref,
-) async {
-  const cacheKey = 'patient_list_page_1';
-  final search = ref.watch(patientSearchProvider);
-  final page = ref.watch(patientPageProvider);
-  try {
-    final result = await ref
-        .read(patientRepositoryProvider)
-        .listPatients(search: search, page: page);
-    return result.when(
-      success: (response) {
-        if (search.isEmpty && page == 1) {
-          HiveCache.putString(
-            cacheKey,
-            jsonEncode(response.toJson((item) => item.toJson())),
+// autoDispose: reopening Patient Records always fetches the current list, so a patient
+// created elsewhere (e.g. while booking an appointment) is never missing from it.
+final patientListProvider =
+    FutureProvider.autoDispose<PaginatedResponse<Patient>>((ref) async {
+      const cacheKey = 'patient_list_page_1';
+      final search = ref.watch(patientSearchProvider);
+      final page = ref.watch(patientPageProvider);
+      try {
+        final result = await ref
+            .read(patientRepositoryProvider)
+            .listPatients(search: search, page: page);
+        return result.when(
+          success: (response) {
+            if (search.isEmpty && page == 1) {
+              HiveCache.putString(
+                cacheKey,
+                jsonEncode(response.toJson((item) => item.toJson())),
+              );
+            }
+            return response;
+          },
+          error: (error) => throw error,
+        );
+      } catch (_) {
+        final cached = HiveCache.getString(cacheKey);
+        if (search.isEmpty && page == 1 && cached != null) {
+          return PaginatedResponse<Patient>.fromJson(
+            jsonDecode(cached) as Map<String, dynamic>,
+            Patient.fromJson,
           );
         }
-        return response;
-      },
-      error: (error) => throw error,
-    );
-  } catch (_) {
-    final cached = HiveCache.getString(cacheKey);
-    if (search.isEmpty && page == 1 && cached != null) {
-      return PaginatedResponse<Patient>.fromJson(
-        jsonDecode(cached) as Map<String, dynamic>,
-        Patient.fromJson,
-      );
-    }
-    rethrow;
-  }
-});
+        rethrow;
+      }
+    });
 
 class PatientListScreen extends ConsumerStatefulWidget {
   const PatientListScreen({super.key});
@@ -78,7 +79,6 @@ class _PatientListScreenState extends ConsumerState<PatientListScreen> {
     final state = ref.watch(patientListProvider);
     final page = ref.watch(patientPageProvider);
     return AppScaffold(
-      currentIndex: 1,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/patients/new'),
         icon: const Icon(Icons.person_add_alt_1_rounded),

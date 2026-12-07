@@ -21,8 +21,8 @@ import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/responsive_split_row.dart';
 import '../../../core/widgets/snack_service.dart';
 import '../../patients/presentation/patient_detail_screen.dart';
-import '../../patients/domain/patient_models.dart';
 import '../data/visit_repository.dart';
+import 'widgets/patient_visit_header.dart';
 import '../domain/visit_models.dart';
 
 final visitDetailProvider = FutureProvider.family<Visit, String>((
@@ -152,7 +152,6 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
         ?.value
         .patient;
     return AppScaffold(
-      currentIndex: 1,
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.pagePadding),
         children: [
@@ -178,7 +177,7 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
             ],
           ),
           const SizedBox(height: 18),
-          _PatientVisitHeader(patient: patient),
+          PatientVisitHeader(patient: patient),
           const SizedBox(height: 22),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -570,9 +569,8 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
                         AppTextField(
                           controller: _dosageControllers[medication.id],
                           label: 'Dosage',
-                          suffixIcon: _speechButton(
-                            _dosageControllers[medication.id]!,
-                          ),
+                          // Dosage is set by the admin in the medication master.
+                          readOnly: true,
                         ),
                         AppTextField(
                           controller: _quantityControllers[medication.id],
@@ -856,140 +854,6 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
       setState(() => _submitting = false);
     }
   }
-}
-
-class _PatientVisitHeader extends StatelessWidget {
-  const _PatientVisitHeader({required this.patient});
-
-  final Patient? patient;
-
-  @override
-  Widget build(BuildContext context) {
-    final lastVisit = patient?.lastVisitDate == null
-        ? 'No previous visit'
-        : DateFormatter.shortDate(patient!.lastVisitDate!);
-    return AppCard(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stack = constraints.maxWidth < 760;
-          final identity = Row(
-            children: [
-              Container(
-                width: 62,
-                height: 62,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCEBFF),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.person_rounded,
-                  color: AppColors.accent,
-                  size: 30,
-                ),
-              ),
-              const SizedBox(width: 22),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      patient?.name ?? 'Patient',
-                      style: Theme.of(context).textTheme.displayMedium,
-                    ),
-                    Text(
-                      '${patient?.patientUid ?? ''}  •  ${patient?.age ?? '—'}y / ${patient?.gender ?? '—'}',
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-          final details = Wrap(
-            spacing: 24,
-            runSpacing: 14,
-            children: [
-              _HeaderMetric(label: 'LAST VISIT', value: lastVisit),
-              _HeaderMetric(
-                label: 'LAST DOCTOR',
-                value: patient?.doctorName ?? '—',
-              ),
-              _HeaderMetric(label: 'PHONE', value: patient?.mobile ?? '—'),
-              _HeaderMetric(
-                label: 'MEDICAL HISTORY',
-                value: patient?.medicalHistory?.isNotEmpty == true
-                    ? patient!.medicalHistory!
-                    : '—',
-              ),
-              _HeaderMetric(
-                label: 'CURRENT MEDICINES',
-                value: patient?.currentMedications?.isNotEmpty == true
-                    ? patient!.currentMedications!
-                    : '—',
-              ),
-              if ((patient?.allergies ?? '').isNotEmpty)
-                _HeaderMetric(
-                  label: 'ALLERGIES',
-                  value: patient!.allergies!,
-                  alert: true,
-                ),
-            ],
-          );
-          if (stack) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                identity,
-                const SizedBox(height: AppSpacing.md),
-                details,
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: identity),
-              const SizedBox(width: 24),
-              Expanded(flex: 2, child: details),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _HeaderMetric extends StatelessWidget {
-  const _HeaderMetric({
-    required this.label,
-    required this.value,
-    this.alert = false,
-  });
-
-  final String label;
-  final String value;
-  final bool alert;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minWidth: 130, maxWidth: 240),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-            color: alert ? AppColors.error : AppColors.textPrimary,
-            fontWeight: alert ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _PeachSearchBar extends StatelessWidget {

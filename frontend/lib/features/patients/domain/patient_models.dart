@@ -1,3 +1,5 @@
+import '../../../core/api/api_response.dart';
+
 class Patient {
   const Patient({
     required this.id,
@@ -124,6 +126,7 @@ class PatientPayload {
     this.hospitalizationReason,
     this.pastDentalHistory,
     this.whatsappEnabled = true,
+    this.allowDuplicate = false,
   });
 
   final String name;
@@ -141,6 +144,9 @@ class PatientPayload {
   final String? hospitalizationReason;
   final String? pastDentalHistory;
   final bool whatsappEnabled;
+
+  /// Register a second patient even though one with this name and mobile exists.
+  final bool allowDuplicate;
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -161,7 +167,37 @@ class PatientPayload {
     'hospitalization_reason': hospitalizationReason,
     'past_dental_history': pastDentalHistory,
     'whatsapp_enabled': whatsappEnabled,
+    if (allowDuplicate) 'allow_duplicate': true,
   };
+}
+
+/// The patient the API reports when a new patient has the same name and mobile number
+/// as one already registered (error code DUPLICATE_PATIENT).
+class DuplicatePatient {
+  const DuplicatePatient({
+    required this.id,
+    required this.patientUid,
+    required this.name,
+    required this.mobile,
+  });
+
+  final String id;
+  final String patientUid;
+  final String name;
+  final String mobile;
+
+  static DuplicatePatient? fromError(AppError error) {
+    if (error.errorCode != 'DUPLICATE_PATIENT') return null;
+    final details = error.details;
+    final patient = details is Map ? details['patient'] : null;
+    if (patient is! Map) return null;
+    return DuplicatePatient(
+      id: patient['id'] as String,
+      patientUid: patient['patient_uid'] as String,
+      name: patient['name'] as String,
+      mobile: patient['mobile'] as String,
+    );
+  }
 }
 
 class PatientVisitSummary {

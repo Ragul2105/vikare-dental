@@ -56,21 +56,45 @@ List<_NavDestination> _visibleDestinations(WidgetRef ref) {
       : _destinations.where((d) => d.route != '/admin').toList();
 }
 
-class AppScaffold extends ConsumerWidget {
-  const AppScaffold({
-    super.key,
-    required this.currentIndex,
-    required this.body,
-    this.floatingActionButton,
-  });
+/// A page inside the signed-in area. The sidebar, header and bottom bar belong to
+/// [AppShell], which stays mounted while pages change, so a page supplies only its content.
+class AppScaffold extends StatelessWidget {
+  const AppScaffold({super.key, required this.body, this.floatingActionButton});
 
-  final int currentIndex;
   final Widget body;
+
+  /// Shown on phones only; on tablets the sidebar's New Appointment button covers it.
   final Widget? floatingActionButton;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.canvas,
+      body: body,
+      floatingActionButton: ScreenSize.isTablet(context)
+          ? null
+          : floatingActionButton,
+    );
+  }
+}
+
+/// The persistent chrome (sidebar or bottom bar, and header) around every signed-in page.
+/// It is the builder of a [ShellRoute], so navigating between pages swaps only [child].
+class AppShell extends ConsumerWidget {
+  const AppShell({super.key, required this.location, required this.child});
+
+  /// Path of the current page, used to highlight the matching destination.
+  final String location;
+  final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final destinations = _visibleDestinations(ref);
+    final found = destinations.indexWhere(
+      (destination) => location.startsWith(destination.route),
+    );
+    final currentIndex = found < 0 ? 0 : found;
+
     if (ScreenSize.isTablet(context)) {
       return Scaffold(
         backgroundColor: AppColors.canvas,
@@ -84,7 +108,7 @@ class AppScaffold extends ConsumerWidget {
               child: Column(
                 children: [
                   const _ClinicHeader(),
-                  Expanded(child: body),
+                  Expanded(child: child),
                 ],
               ),
             ),
@@ -98,10 +122,9 @@ class AppScaffold extends ConsumerWidget {
       body: Column(
         children: [
           const SafeArea(bottom: false, child: _ClinicHeader(compact: true)),
-          Expanded(child: body),
+          Expanded(child: child),
         ],
       ),
-      floatingActionButton: floatingActionButton,
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: currentIndex.clamp(0, destinations.length - 1),
         onTap: (index) => context.go(destinations[index].route),

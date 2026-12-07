@@ -38,6 +38,44 @@ describe("patients", () => {
     expect(body.whatsapp_enabled).toBe(true);
   });
 
+  describe("duplicate guard", () => {
+    it("rejects the same name and mobile, returning the existing patient", async () => {
+      const admin = await createAdmin();
+      const first = await (await post("/patients", newPatient(), admin.token)).json();
+      const res = await post("/patients", newPatient(), admin.token);
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error_code).toBe("DUPLICATE_PATIENT");
+      expect(body.details.patient).toMatchObject({ id: first.id, patient_uid: "PAT-000001", name: "Asha Rao" });
+    });
+
+    it("matches regardless of case, spacing and the +91 prefix", async () => {
+      const admin = await createAdmin();
+      await post("/patients", newPatient(), admin.token);
+      const res = await post("/patients", newPatient({ name: "  asha   RAO ", mobile: "9876543210" }), admin.token);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error_code).toBe("DUPLICATE_PATIENT");
+    });
+
+    it("allows different people who share a mobile number, or one name with another number", async () => {
+      const admin = await createAdmin();
+      await post("/patients", newPatient(), admin.token);
+      expect((await post("/patients", newPatient({ name: "Ravi Rao" }), admin.token)).status).toBe(201);
+      expect((await post("/patients", newPatient({ mobile: "9000000001" }), admin.token)).status).toBe(201);
+    });
+
+    it("can be overridden explicitly, and ignores deleted patients", async () => {
+      const admin = await createAdmin();
+      const first = await (await post("/patients", newPatient(), admin.token)).json();
+      const second = await post("/patients", newPatient({ allow_duplicate: true }), admin.token);
+      expect(second.status).toBe(201);
+      for (const p of [first, await second.json()]) {
+        expect((await del(`/patients/${p.id}?reason=duplicate+test`, admin.token)).status).toBe(200);
+      }
+      expect((await post("/patients", newPatient(), admin.token)).status).toBe(201);
+    });
+  });
+
   it("validates input", async () => {
     const admin = await createAdmin();
     for (const bad of [{ mobile: "123" }, { gender: "x" }, { age: 0 }, { name: "" }]) {

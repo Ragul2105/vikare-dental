@@ -15,6 +15,7 @@ import '../../features/visits/presentation/visit_detail_screen.dart';
 import '../../features/visits/presentation/visit_form_screen.dart';
 import '../auth/auth_controller.dart';
 import '../theme/app_spacing.dart';
+import '../widgets/app_scaffold.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authControllerProvider);
@@ -59,78 +60,86 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/login',
         builder: (context, state) => const PinLoginScreen(),
       ),
-      GoRoute(
-        path: '/dashboard',
-        builder: (context, state) => const DashboardScreen(),
-      ),
-      GoRoute(
-        path: '/patients',
-        builder: (context, state) => const PatientListScreen(),
+      // Sidebar and header live in the shell and stay mounted while pages change.
+      ShellRoute(
+        builder: (context, state, child) =>
+            AppShell(location: state.uri.path, child: child),
         routes: [
           GoRoute(
-            path: 'new',
-            builder: (context, state) => const PatientFormScreen(),
+            path: '/dashboard',
+            builder: (context, state) => const DashboardScreen(),
           ),
           GoRoute(
-            path: ':id',
-            builder: (context, state) =>
-                PatientDetailScreen(patientId: state.pathParameters['id']!),
+            path: '/patients',
+            builder: (context, state) => const PatientListScreen(),
             routes: [
               GoRoute(
-                path: 'edit',
-                builder: (context, state) =>
-                    PatientFormScreen(patientId: state.pathParameters['id']!),
+                path: 'new',
+                builder: (context, state) => const PatientFormScreen(),
               ),
               GoRoute(
-                path: 'visits/new',
+                path: ':id',
                 builder: (context, state) =>
-                    VisitFormScreen(patientId: state.pathParameters['id']!),
-              ),
-              GoRoute(
-                path: 'visits/:visitId',
-                builder: (context, state) => VisitDetailScreen(
-                  patientId: state.pathParameters['id']!,
-                  visitId: state.pathParameters['visitId']!,
-                ),
+                    PatientDetailScreen(patientId: state.pathParameters['id']!),
                 routes: [
                   GoRoute(
                     path: 'edit',
-                    builder: (context, state) => VisitFormScreen(
+                    builder: (context, state) => PatientFormScreen(
                       patientId: state.pathParameters['id']!,
-                      visitId: state.pathParameters['visitId']!,
                     ),
                   ),
                   GoRoute(
-                    path: 'prescription',
-                    builder: (context, state) => PrescriptionViewerScreen(
+                    path: 'visits/new',
+                    builder: (context, state) =>
+                        VisitFormScreen(patientId: state.pathParameters['id']!),
+                  ),
+                  GoRoute(
+                    path: 'visits/:visitId',
+                    builder: (context, state) => VisitDetailScreen(
+                      patientId: state.pathParameters['id']!,
                       visitId: state.pathParameters['visitId']!,
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'edit',
+                        builder: (context, state) => VisitFormScreen(
+                          patientId: state.pathParameters['id']!,
+                          visitId: state.pathParameters['visitId']!,
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'prescription',
+                        builder: (context, state) => PrescriptionViewerScreen(
+                          visitId: state.pathParameters['visitId']!,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ],
           ),
-        ],
-      ),
-      GoRoute(
-        path: '/appointments',
-        builder: (context, state) => const AppointmentCalendarScreen(),
-        routes: [
           GoRoute(
-            path: 'new',
-            builder: (context, state) => const AppointmentFormScreen(),
+            path: '/appointments',
+            builder: (context, state) => const AppointmentCalendarScreen(),
+            routes: [
+              GoRoute(
+                path: 'new',
+                builder: (context, state) => const AppointmentFormScreen(),
+              ),
+              GoRoute(
+                path: ':id/edit',
+                builder: (context, state) => AppointmentFormScreen(
+                  appointmentId: state.pathParameters['id']!,
+                ),
+              ),
+            ],
           ),
           GoRoute(
-            path: ':id/edit',
-            builder: (context, state) => AppointmentFormScreen(
-              appointmentId: state.pathParameters['id']!,
-            ),
+            path: '/admin',
+            builder: (context, state) => const AdminPanelScreen(),
           ),
         ],
-      ),
-      GoRoute(
-        path: '/admin',
-        builder: (context, state) => const AdminPanelScreen(),
       ),
     ],
     errorBuilder: (_, state) => Scaffold(

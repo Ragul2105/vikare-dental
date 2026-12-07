@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
 import 'handwriting_input_sheet.dart';
@@ -20,6 +21,7 @@ class AppTextField extends StatelessWidget {
     this.prefixIcon,
     this.onChanged,
     this.enableHandwriting = true,
+    this.inputFormatters,
   });
 
   final TextEditingController? controller;
@@ -35,6 +37,9 @@ class AppTextField extends StatelessWidget {
   final Widget? suffixIcon;
   final Widget? prefixIcon;
   final ValueChanged<String>? onChanged;
+
+  /// Applied after the filter implied by [keyboardType], e.g. a length limit.
+  final List<TextInputFormatter>? inputFormatters;
 
   /// Shows a stylus handwriting pad on eligible fields. Numeric/phone keyboards,
   /// obscured (PIN), read-only, and controller-less fields are auto-excluded.
@@ -67,12 +72,27 @@ class AppTextField extends StatelessWidget {
     onChanged?.call(combined);
   }
 
+  /// A numeric keyboard only suggests digits; hardware keyboards and pasted text can
+  /// still add letters, so the field filters them out itself.
+  List<TextInputFormatter> get _formatters => [
+    ...switch (keyboardType) {
+      TextInputType.number => [FilteringTextInputFormatter.digitsOnly],
+      TextInputType.phone => [
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+        LengthLimitingTextInputFormatter(16),
+      ],
+      _ => const <TextInputFormatter>[],
+    },
+    ...?inputFormatters,
+  ];
+
   @override
   Widget build(BuildContext context) {
     return TextFormField(
       controller: controller,
       validator: validator,
       keyboardType: keyboardType,
+      inputFormatters: _formatters,
       maxLines: obscureText ? 1 : maxLines,
       minLines: minLines,
       readOnly: readOnly,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -83,9 +84,8 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
     if (id == null) return _buildPage(null);
     final state = ref.watch(patientDetailBundleProvider(id));
     return state.when(
-      loading: () => const AppScaffold(currentIndex: 1, body: AppLoading()),
+      loading: () => const AppScaffold(body: AppLoading()),
       error: (error, _) => AppScaffold(
-        currentIndex: 1,
         body: AppErrorView(
           message: error is AppError
               ? error.message
@@ -120,7 +120,6 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
   Widget _buildPage(Patient? existingPatient) {
     final isEditing = existingPatient != null;
     return AppScaffold(
-      currentIndex: 1,
       body: Form(
         key: _formKey,
         child: ListView(
@@ -214,6 +213,9 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
                                       label: 'Age',
                                       hint: 'Age in years',
                                       keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        LengthLimitingTextInputFormatter(3),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -450,7 +452,10 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
     if (value != null) setState(() => _hospitalizationDate = value);
   }
 
-  Future<void> _submit(Patient? existingPatient) async {
+  Future<void> _submit(
+    Patient? existingPatient, {
+    bool allowDuplicate = false,
+  }) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _submitting = true);
     final payload = PatientPayload(
@@ -477,6 +482,7 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
           ? null
           : _pastDentalHistory.text.trim(),
       whatsappEnabled: true,
+      allowDuplicate: allowDuplicate,
     );
     final repository = ref.read(patientRepositoryProvider);
     final result = existingPatient == null
@@ -493,11 +499,59 @@ class _PatientFormScreenState extends ConsumerState<PatientFormScreen> {
         );
         context.go('/patients/${patient.id}');
       },
-      error: (error) => SnackService.showError(context, error.message),
+      error: (error) {
+        final existing = DuplicatePatient.fromError(error);
+        if (existing != null) {
+          _handleDuplicate(existing, existingPatient);
+        } else {
+          SnackService.showError(context, error.message);
+        }
+      },
     );
     if (mounted) setState(() => _submitting = false);
   }
+
+  /// The same name and mobile number are already on file. Opening that record is the
+  /// default; registering a second patient is possible but has to be deliberate.
+  Future<void> _handleDuplicate(
+    DuplicatePatient existing,
+    Patient? existingPatient,
+  ) async {
+    final choice = await showDialog<_DuplicateChoice>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const Text('Patient already registered'),
+        content: Text(
+          '${existing.name} (${existing.patientUid}) is already registered with '
+          'this mobile number. Open the existing record to add visits and '
+          'appointments, instead of creating the patient again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(_DuplicateChoice.registerAgain),
+            child: const Text('Register anyway'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(_DuplicateChoice.openExisting),
+            child: const Text('Open existing record'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case _DuplicateChoice.openExisting:
+        context.go('/patients/${existing.id}');
+      case _DuplicateChoice.registerAgain:
+        await _submit(existingPatient, allowDuplicate: true);
+    }
+  }
 }
+
+enum _DuplicateChoice { openExisting, registerAgain }
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({

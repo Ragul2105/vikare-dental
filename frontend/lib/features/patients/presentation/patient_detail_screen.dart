@@ -41,7 +41,6 @@ class PatientDetailScreen extends ConsumerWidget {
     final state = ref.watch(patientDetailBundleProvider(patientId));
     final isAdmin = ref.watch(authControllerProvider).user?.role == 'admin';
     return AppScaffold(
-      currentIndex: 1,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/patients/$patientId/visits/new'),
         icon: const Icon(Icons.add_circle_outline_rounded),

@@ -28,6 +28,8 @@ export const patientCreate = z.object({
   hospitalization_reason: z.string().nullish(),
   past_dental_history: z.string().nullish(),
   whatsapp_enabled: z.boolean().default(true),
+  // Registers a second patient with the same name and mobile (e.g. a parent and child sharing a number).
+  allow_duplicate: z.boolean().default(false),
 });
 
 export const patientUpdate = z.object({

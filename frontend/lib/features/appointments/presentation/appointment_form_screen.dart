@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,18 +21,10 @@ import '../../dashboard/data/dashboard_repository.dart';
 import '../../auth/presentation/pin_login_screen.dart';
 import '../../patients/data/patient_repository.dart';
 import '../../patients/domain/patient_models.dart';
+import '../../patients/presentation/patient_list_screen.dart';
 import '../data/appointment_repository.dart';
 import '../domain/appointment_models.dart';
 import 'appointment_calendar_screen.dart';
-
-final appointmentPatientOptionsProvider = FutureProvider<List<Patient>>((
-  ref,
-) async {
-  final result = await ref
-      .read(patientRepositoryProvider)
-      .listPatients(pageSize: 100);
-  return result.unwrap().items;
-});
 
 final appointmentDetailProvider = FutureProvider.family<Appointment, String>((
   ref,
@@ -71,6 +64,10 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
   bool _submitting = false;
   bool _didPopulate = false;
   bool _isNewPatientDraft = false;
+  // Patients already registered under the number typed for a new patient.
+  List<Patient> _mobileMatches = const [];
+  int _searchSeq = 0;
+  int _mobileSeq = 0;
 
   @override
   void dispose() {
@@ -126,215 +123,221 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
 
   Widget _buildBody(BuildContext context, Appointment? existingAppointment) {
     final isEditing = existingAppointment != null;
-    final patientsState = ref.watch(appointmentPatientOptionsProvider);
-    final practitionersState = ref.watch(authUsersProvider);
+
+    final header = Row(
+      children: [
+        IconButton(
+          onPressed: () => context.pop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+        Text(
+          isEditing ? 'Edit Appointment' : 'Add Appointment',
+          style: Theme.of(context).textTheme.displayMedium,
+        ),
+      ],
+    );
 
     return AppScaffold(
-      currentIndex: 2,
       body: Form(
         key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.pagePadding),
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => context.pop(),
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-                Text(
-                  isEditing ? 'Edit Appointment' : 'Add Appointment',
-                  style: Theme.of(context).textTheme.displayMedium,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final stack = constraints.maxWidth < 900;
-                final editor = Column(
-                  children: [
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Appointment Details',
-                            style: Theme.of(context).textTheme.titleLarge,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final stack = constraints.maxWidth < 900;
+            final editor = _buildEditor(context, existingAppointment);
+            final summary = _AppointmentSummary(
+              date: _selectedDate,
+              time: _selectedTime,
+              duration: _durationController.text,
+              submitLabel: isEditing
+                  ? 'Save Appointment'
+                  : 'Schedule Appointment',
+              isSubmitting: _submitting,
+              onSubmit: _submitting ? null : () => _submit(existingAppointment),
+              onCancel: () => context.canPop()
+                  ? context.pop()
+                  : context.go('/appointments'),
+            );
+            if (stack) {
+              return ListView(
+                padding: const EdgeInsets.all(AppSpacing.pagePadding),
+                children: [
+                  header,
+                  const SizedBox(height: AppSpacing.lg),
+                  editor,
+                  const SizedBox(height: 24),
+                  summary,
+                ],
+              );
+            }
+            // Only the form scrolls. The summary stays in view, so once the date and
+            // time are set, Schedule Appointment is one tap away without scrolling back.
+            return Padding(
+              padding: const EdgeInsets.all(AppSpacing.pagePadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  header,
+                  const SizedBox(height: AppSpacing.lg),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: ListView(
+                            padding: const EdgeInsets.only(bottom: 24),
+                            children: [editor],
                           ),
-                          const SizedBox(height: 24),
-                          if (isEditing)
-                            AppTextField(
-                              label: 'Patient Name',
-                              readOnly: true,
-                              controller: TextEditingController(
-                                text: _patientName ?? 'Patient',
-                              ),
-                              prefixIcon: const Icon(Icons.person_outline),
-                            )
-                          else
-                            patientsState.when(
-                              loading: () => const AppLoading(),
-                              error: (error, _) => AppErrorView(
-                                message: error is AppError
-                                    ? error.message
-                                    : 'Failed to load patient list.',
-                                onRetry: () => ref.invalidate(
-                                  appointmentPatientOptionsProvider,
-                                ),
-                              ),
-                              data: (patients) => _patientLookupField(patients),
-                            ),
-                          const SizedBox(height: AppSpacing.md),
-                          ResponsiveSplitRow(
-                            children: [
-                              AppTextField(
-                                controller: _reasonController,
-                                label: 'Reason for Visit',
-                                hint: 'Routine checkup',
-                              ),
-                              practitionersState.when(
-                                loading: () => const AppLoading(),
-                                error: (error, _) => AppErrorView(
-                                  message: error is AppError
-                                      ? error.message
-                                      : 'Failed to load practitioners.',
-                                  onRetry: () =>
-                                      ref.invalidate(authUsersProvider),
-                                ),
-                                data: (users) =>
-                                    DropdownButtonFormField<String>(
-                                      initialValue: _practitionerId,
-                                      isExpanded: true,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Assigned Practitioner',
-                                      ),
-                                      items: users
-                                          .map(
-                                            (user) => DropdownMenuItem(
-                                              value: user.id,
-                                              child: Text(
-                                                '${user.name} (${user.role})',
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                                      onChanged: (value) => setState(
-                                        () => _practitionerId = value,
-                                      ),
-                                    ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          AppTextField(
-                            controller: _notesController,
-                            label: 'Clinical Notes & Requests',
-                            hint:
-                                'Mention concerns, allergies, or previous treatment details...',
-                            maxLines: 5,
-                          ),
-                          if (isEditing) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            _statusField(),
-                          ],
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 24),
+                        SizedBox(
+                          width: 304,
+                          child: SingleChildScrollView(child: summary),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 24),
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.schedule_outlined,
-                                color: AppColors.info,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Select Slot',
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 24),
-                          ResponsiveSplitRow(
-                            children: [
-                              AppTextField(
-                                label: 'Date',
-                                readOnly: true,
-                                controller: TextEditingController(
-                                  text: DateFormatter.shortDate(_selectedDate),
-                                ),
-                                suffixIcon: const Icon(Icons.calendar_today),
-                                onTap: _pickDate,
-                              ),
-                              AppTextField(
-                                label: 'Time',
-                                readOnly: true,
-                                controller: TextEditingController(
-                                  text: _selectedTime.format(context),
-                                ),
-                                suffixIcon: const Icon(Icons.access_time),
-                                onTap: _pickTime,
-                              ),
-                              AppTextField(
-                                controller: _durationController,
-                                label: 'Duration (minutes)',
-                                keyboardType: TextInputType.number,
-                                validator: (value) {
-                                  final parsed = int.tryParse(value ?? '');
-                                  if (parsed == null ||
-                                      parsed < 5 ||
-                                      parsed > 480) {
-                                    return 'Use 5–480 minutes';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-                final summary = _AppointmentSummary(
-                  date: _selectedDate,
-                  time: _selectedTime,
-                  duration: _durationController.text,
-                  submitLabel: isEditing
-                      ? 'Save Appointment'
-                      : 'Schedule Appointment',
-                  isSubmitting: _submitting,
-                  onSubmit: _submitting
-                      ? null
-                      : () => _submit(existingAppointment),
-                  onCancel: () => context.canPop()
-                      ? context.pop()
-                      : context.go('/appointments'),
-                );
-                if (stack) {
-                  return Column(
-                    children: [editor, const SizedBox(height: 24), summary],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 2, child: editor),
-                    const SizedBox(width: 24),
-                    SizedBox(width: 304, child: summary),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-          ],
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
+    );
+  }
+
+  Widget _buildEditor(BuildContext context, Appointment? existingAppointment) {
+    final isEditing = existingAppointment != null;
+    final practitionersState = ref.watch(authUsersProvider);
+    return Column(
+      children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Appointment Details',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 24),
+              if (isEditing)
+                AppTextField(
+                  label: 'Patient Name',
+                  readOnly: true,
+                  controller: TextEditingController(
+                    text: _patientName ?? 'Patient',
+                  ),
+                  prefixIcon: const Icon(Icons.person_outline),
+                )
+              else
+                _patientLookupField(),
+              const SizedBox(height: AppSpacing.md),
+              ResponsiveSplitRow(
+                children: [
+                  AppTextField(
+                    controller: _reasonController,
+                    label: 'Reason for Visit',
+                    hint: 'Routine checkup',
+                  ),
+                  practitionersState.when(
+                    loading: () => const AppLoading(),
+                    error: (error, _) => AppErrorView(
+                      message: error is AppError
+                          ? error.message
+                          : 'Failed to load practitioners.',
+                      onRetry: () => ref.invalidate(authUsersProvider),
+                    ),
+                    data: (users) => DropdownButtonFormField<String>(
+                      initialValue: _practitionerId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Assigned Practitioner',
+                      ),
+                      items: users
+                          .map(
+                            (user) => DropdownMenuItem(
+                              value: user.id,
+                              child: Text('${user.name} (${user.role})'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _practitionerId = value),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                controller: _notesController,
+                label: 'Clinical Notes & Requests',
+                hint:
+                    'Mention concerns, allergies, or previous treatment details...',
+                maxLines: 5,
+              ),
+              if (isEditing) ...[
+                const SizedBox(height: AppSpacing.md),
+                _statusField(),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.schedule_outlined, color: AppColors.info),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Select Slot',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              ResponsiveSplitRow(
+                children: [
+                  AppTextField(
+                    label: 'Date',
+                    readOnly: true,
+                    controller: TextEditingController(
+                      text: DateFormatter.shortDate(_selectedDate),
+                    ),
+                    suffixIcon: const Icon(Icons.calendar_today),
+                    onTap: _pickDate,
+                  ),
+                  AppTextField(
+                    label: 'Time',
+                    readOnly: true,
+                    controller: TextEditingController(
+                      text: _selectedTime.format(context),
+                    ),
+                    suffixIcon: const Icon(Icons.access_time),
+                    onTap: _pickTime,
+                  ),
+                  AppTextField(
+                    controller: _durationController,
+                    label: 'Duration (minutes)',
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [LengthLimitingTextInputFormatter(3)],
+                    onChanged: (_) => setState(() {}),
+                    validator: (value) {
+                      final parsed = int.tryParse(value ?? '');
+                      if (parsed == null || parsed < 5 || parsed > 480) {
+                        return 'Use 5–480 minutes';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -342,17 +345,71 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
     initialValue: _status,
     isExpanded: true,
     decoration: const InputDecoration(labelText: 'Status'),
-    items: const [
-      DropdownMenuItem(value: 'scheduled', child: Text('Scheduled')),
-      DropdownMenuItem(value: 'in_progress', child: Text('In Progress')),
-      DropdownMenuItem(value: 'completed', child: Text('Completed')),
-      DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
-      DropdownMenuItem(value: 'no_show', child: Text('No Show')),
+    items: [
+      const DropdownMenuItem(value: 'scheduled', child: Text('Scheduled')),
+      // No longer offered, but an appointment already in progress must still show it.
+      if (_status == 'in_progress')
+        const DropdownMenuItem(
+          value: 'in_progress',
+          child: Text('In Progress'),
+        ),
+      const DropdownMenuItem(value: 'completed', child: Text('Completed')),
+      const DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
+      const DropdownMenuItem(value: 'no_show', child: Text('No Show')),
     ],
     onChanged: (value) => setState(() => _status = value ?? 'scheduled'),
   );
 
-  Widget _patientLookupField(List<Patient> patients) {
+  /// Searches the clinic's patients on the server as the user types, so the list is
+  /// never stale and every registered patient can be found.
+  Future<Iterable<Patient>> _searchPatients(TextEditingValue value) async {
+    final seq = ++_searchSeq;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted || seq != _searchSeq) return const [];
+    final result = await ref
+        .read(patientRepositoryProvider)
+        .listPatients(search: value.text.trim(), pageSize: 8);
+    if (!mounted || seq != _searchSeq) return const [];
+    return result.whenOrNull(success: (page) => page.items) ?? const [];
+  }
+
+  void _selectPatient(Patient patient) {
+    _patientSearchController.value = TextEditingValue(
+      text: patient.name,
+      selection: TextSelection.collapsed(offset: patient.name.length),
+    );
+    setState(() {
+      _patientId = patient.id;
+      _patientName = patient.name;
+      _isNewPatientDraft = false;
+      _mobileMatches = const [];
+      _newPatientMobileController.clear();
+    });
+  }
+
+  /// Looks for patients already registered under the number being typed, so a
+  /// returning patient is picked instead of being registered a second time.
+  Future<void> _lookupMobile(String value) async {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    final seq = ++_mobileSeq;
+    if (digits.length < 10) {
+      if (_mobileMatches.isNotEmpty) setState(() => _mobileMatches = const []);
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted || seq != _mobileSeq) return;
+    final key = digits.substring(digits.length - 10);
+    final result = await ref
+        .read(patientRepositoryProvider)
+        .listPatients(search: key, pageSize: 5);
+    if (!mounted || seq != _mobileSeq) return;
+    setState(
+      () => _mobileMatches =
+          result.whenOrNull(success: (page) => page.items) ?? const [],
+    );
+  }
+
+  Widget _patientLookupField() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -360,35 +417,23 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
           textEditingController: _patientSearchController,
           focusNode: _patientFocusNode,
           displayStringForOption: (patient) => patient.name,
-          optionsBuilder: (value) {
-            final query = value.text.trim().toLowerCase();
-            if (query.isEmpty) return patients.take(8);
-            return patients
-                .where(
-                  (patient) =>
-                      patient.name.toLowerCase().contains(query) ||
-                      patient.patientUid.toLowerCase().contains(query) ||
-                      patient.mobile.contains(query),
-                )
-                .take(8);
-          },
-          onSelected: (patient) {
-            setState(() {
-              _patientId = patient.id;
-              _patientName = patient.name;
-              _isNewPatientDraft = false;
-              _newPatientMobileController.clear();
-            });
-          },
+          optionsBuilder: _searchPatients,
+          onSelected: _selectPatient,
           fieldViewBuilder:
               (context, controller, focusNode, onFieldSubmitted) =>
                   TextFormField(
                     controller: controller,
                     focusNode: focusNode,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Patient Name',
-                      hintText: 'Start typing a patient name',
-                      prefixIcon: Icon(Icons.person_outline),
+                      hintText: 'Search by name, patient ID or phone number',
+                      prefixIcon: const Icon(Icons.person_outline),
+                      suffixIcon: _patientId != null
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: AppColors.success,
+                            )
+                          : null,
                     ),
                     validator: (value) {
                       if (_patientId != null) return null;
@@ -397,21 +442,17 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
                       }
                       return null;
                     },
-                    onChanged: (value) {
-                      final normalized = value.trim().toLowerCase();
-                      final exact = patients
-                          .where(
-                            (patient) =>
-                                patient.name.trim().toLowerCase() == normalized,
-                          )
-                          .firstOrNull;
-                      setState(() {
-                        _patientId = exact?.id;
-                        _patientName = value.trim();
-                        _isNewPatientDraft =
-                            value.trim().isNotEmpty && exact == null;
-                      });
-                    },
+                    onChanged: (value) => setState(() {
+                      final typed = value.trim();
+                      // Editing the text after picking someone un-picks them.
+                      if (_patientId != null && typed != _patientName) {
+                        _patientId = null;
+                      }
+                      if (_patientId == null) _patientName = typed;
+                      _isNewPatientDraft =
+                          _patientId == null && typed.isNotEmpty;
+                      if (!_isNewPatientDraft) _mobileMatches = const [];
+                    }),
                   ),
           optionsViewBuilder: (context, onSelected, options) => Align(
             alignment: Alignment.topLeft,
@@ -420,7 +461,7 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
               borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  maxHeight: 240,
+                  maxHeight: 280,
                   maxWidth: 520,
                 ),
                 child: ListView.builder(
@@ -457,7 +498,8 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Add "${_patientSearchController.text.trim()}" as a new patient for this appointment.',
+                  'Not an existing patient? "${_patientSearchController.text.trim()}" '
+                  'will be registered as a new patient when you schedule.',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -467,7 +509,30 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
                   hint: '+91 00000 00000',
                   keyboardType: TextInputType.phone,
                   validator: Validators.mobile,
+                  onChanged: _lookupMobile,
                 ),
+                if (_mobileMatches.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Already registered with this number:',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  for (final match in _mobileMatches)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.person_search_outlined),
+                      title: Text(match.name),
+                      subtitle: Text('${match.patientUid} • ${match.mobile}'),
+                      trailing: FilledButton.tonal(
+                        onPressed: () {
+                          _selectPatient(match);
+                          _patientFocusNode.unfocus();
+                        },
+                        child: const Text('Use this patient'),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
@@ -530,19 +595,29 @@ class _AppointmentFormScreenState extends ConsumerState<AppointmentFormScreen> {
             ),
           );
       if (!mounted) return;
-      final patient = patientResult.when(
-        success: (created) => created,
+      final resolvedId = patientResult.when<String?>(
+        success: (created) => created.id,
         error: (error) {
+          // Same name and number already on file: book under that record instead.
+          final existing = DuplicatePatient.fromError(error);
+          if (existing != null) {
+            SnackService.showWarning(
+              context,
+              '${existing.name} is already registered (${existing.patientUid}). '
+              'Booking under the existing record.',
+            );
+            return existing.id;
+          }
           SnackService.showError(context, error.message);
           return null;
         },
       );
-      if (patient == null) {
+      if (resolvedId == null) {
         setState(() => _submitting = false);
         return;
       }
-      patientId = patient.id;
-      ref.invalidate(appointmentPatientOptionsProvider);
+      patientId = resolvedId;
+      ref.invalidate(patientListProvider);
     }
 
     final scheduledAt = DateTime(

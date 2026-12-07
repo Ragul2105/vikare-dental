@@ -27,7 +27,6 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(dashboardProvider);
     return AppScaffold(
-      currentIndex: 0,
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(dashboardProvider.future),
         child: state.when(

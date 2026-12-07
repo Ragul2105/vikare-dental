@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { patients, users, visits } from "../db/schema";
-import { notFound } from "../lib/errors";
+import { conflict, notFound } from "../lib/errors";
 import { compact, first, likeEscape, offset } from "./types";
 
 type PatientInput = {
@@ -72,7 +72,44 @@ export async function getPatientDetail(db: Db, id: string) {
   return row;
 }
 
-export async function createPatient(db: Db, data: PatientInput & { name: string; mobile: string }, createdBy: string) {
+/** Name compared case- and spacing-insensitively. */
+const normalizeName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+/** Mobile compared on its last 10 digits, so "+91 98765 43210" and "9876543210" match. */
+const mobileKey = (mobile: string) => mobile.replace(/\D/g, "").slice(-10);
+
+/** An active patient with the same name and mobile number, if one is already registered. */
+export async function findDuplicatePatient(db: Db, name: string, mobile: string) {
+  return first(
+    await db
+      .select()
+      .from(patients)
+      .where(
+        and(
+          eq(patients.isDeleted, false),
+          sql`lower(regexp_replace(trim(${patients.name}), '\\s+', ' ', 'g')) = ${normalizeName(name)}`,
+          sql`right(regexp_replace(${patients.mobile}, '\\D', '', 'g'), 10) = ${mobileKey(mobile)}`,
+        ),
+      )
+      .orderBy(asc(patients.createdAt))
+      .limit(1),
+  );
+}
+
+export async function createPatient(
+  db: Db,
+  data: PatientInput & { name: string; mobile: string; allow_duplicate?: boolean },
+  createdBy: string,
+) {
+  if (!data.allow_duplicate) {
+    const existing = await findDuplicatePatient(db, data.name, data.mobile);
+    if (existing) {
+      throw conflict({
+        error_code: "DUPLICATE_PATIENT",
+        message: `${existing.name} is already registered with this mobile number (${existing.patientUid}).`,
+        patient: { id: existing.id, patient_uid: existing.patientUid, name: existing.name, mobile: existing.mobile },
+      });
+    }
+  }
   const [{ next }] = await db.execute<{ next: string }>(sql`select nextval('patient_uid_seq')::text as next`);
   const patientUid = `PAT-${String(next).padStart(6, "0")}`;
   const [row] = await db

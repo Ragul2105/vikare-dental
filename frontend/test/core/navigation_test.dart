@@ -4,6 +4,7 @@ import 'package:dental_clinic/core/widgets/app_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 class _FakeAuth extends AuthController {
   _FakeAuth(super.ref, String role) {
@@ -15,7 +16,11 @@ class _FakeAuth extends AuthController {
   }
 }
 
-Future<void> _pump(WidgetTester tester, String role, {double width = 1600}) async {
+Future<void> _pump(
+  WidgetTester tester,
+  String role, {
+  double width = 1600,
+}) async {
   tester.view.physicalSize = Size(width, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -36,7 +41,7 @@ Future<void> _pump(WidgetTester tester, String role, {double width = 1600}) asyn
         authControllerProvider.overrideWith((ref) => _FakeAuth(ref, role)),
       ],
       child: const MaterialApp(
-        home: AppScaffold(currentIndex: 0, body: SizedBox.expand()),
+        home: AppShell(location: '/dashboard', child: SizedBox.expand()),
       ),
     ),
   );
@@ -50,7 +55,9 @@ void main() {
     expect(find.text('Dashboard'), findsWidgets);
   });
 
-  testWidgets('staff do not see the Admin entry in the sidebar', (tester) async {
+  testWidgets('staff do not see the Admin entry in the sidebar', (
+    tester,
+  ) async {
     await _pump(tester, 'staff');
     expect(find.text('Dashboard'), findsWidgets);
     expect(find.text('Patient Records'), findsWidgets);
@@ -59,15 +66,76 @@ void main() {
     expect(find.widgetWithText(InkWell, 'Admin'), findsNothing);
   });
 
-  testWidgets('staff on a phone-width layout get a 3-item bottom bar', (tester) async {
+  testWidgets('staff on a phone-width layout get a 3-item bottom bar', (
+    tester,
+  ) async {
     await _pump(tester, 'staff', width: 600);
-    final bar = tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
-    expect(bar.items.map((i) => i.label), ['Dashboard', 'Patient Records', 'Appointments']);
+    final bar = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(bar.items.map((i) => i.label), [
+      'Dashboard',
+      'Patient Records',
+      'Appointments',
+    ]);
   });
 
   testWidgets('admins get all four bottom-bar items', (tester) async {
     await _pump(tester, 'admin', width: 600);
-    final bar = tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
+    final bar = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
     expect(bar.items.length, 4);
+  });
+
+  testWidgets('the shell stays mounted while the page changes', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final original = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed')) return;
+      original?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = original);
+
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) =>
+              AppShell(location: state.uri.path, child: child),
+          routes: [
+            GoRoute(
+              path: '/dashboard',
+              builder: (_, _) => const Center(child: Text('dashboard page')),
+            ),
+            GoRoute(
+              path: '/appointments',
+              builder: (_, _) => const Center(child: Text('appointments page')),
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((ref) => _FakeAuth(ref, 'admin')),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('dashboard page'), findsOneWidget);
+    final shellBefore = tester.element(find.byType(AppShell));
+
+    await tester.tap(find.widgetWithText(InkWell, 'Appointments'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('appointments page'), findsOneWidget);
+    expect(find.text('dashboard page'), findsNothing);
+    // Same element object: the sidebar and header were not rebuilt from scratch.
+    expect(tester.element(find.byType(AppShell)), same(shellBefore));
   });
 }

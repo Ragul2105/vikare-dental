@@ -52,7 +52,6 @@ class _AppointmentCalendarScreenState
     );
 
     return AppScaffold(
-      currentIndex: 2,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final changed = await context.push<bool>('/appointments/new');
@@ -321,10 +320,16 @@ class _AppointmentCalendarScreenState
                     label: const Text('Edit'),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: () =>
-                        _changeStatus(context, ref, appointment, 'in_progress'),
-                    icon: const Icon(Icons.timelapse_rounded),
-                    label: const Text('In Progress'),
+                    // Records the visit against the patient already on this appointment,
+                    // so nobody has to register them again.
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      context.push(
+                        '/patients/${appointment.patientId}/visits/new',
+                      );
+                    },
+                    icon: const Icon(Icons.medical_services_outlined),
+                    label: const Text('Add Visit'),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () =>

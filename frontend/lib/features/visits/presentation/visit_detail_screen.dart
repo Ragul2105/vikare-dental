@@ -4,18 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_response.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_error_view.dart';
 import '../../../core/widgets/app_loading.dart';
-import '../../../core/widgets/app_section_header.dart';
+import '../../../core/widgets/app_scaffold.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/snack_service.dart';
 import '../data/visit_repository.dart';
 import '../domain/visit_models.dart';
-import 'visit_form_screen.dart';
+import 'visit_form_screen.dart' show visitDetailProvider;
+import 'widgets/patient_visit_header.dart';
 import '../../patients/presentation/patient_detail_screen.dart';
 
 class VisitDetailScreen extends ConsumerWidget {
@@ -31,210 +33,213 @@ class VisitDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final visitState = ref.watch(visitDetailProvider(visitId));
+    final patient = ref
+        .watch(patientDetailBundleProvider(patientId))
+        .asData
+        ?.value
+        .patient;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Visit Detail'),
-        actions: [
-          IconButton(
-            onPressed: () =>
-                context.push('/patients/$patientId/visits/$visitId/edit'),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-          IconButton(
-            onPressed: () => context.push(
-              '/patients/$patientId/visits/$visitId/prescription',
-            ),
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: visitState.when(
-          loading: () => const AppLoading(),
-          error: (error, _) => AppErrorView(
-            message: error is AppError
-                ? error.message
-                : 'Failed to load visit.',
-            onRetry: () => ref.invalidate(visitDetailProvider(visitId)),
-          ),
-          data: (visit) => ListView(
-            padding: const EdgeInsets.all(AppSpacing.pagePadding),
-            children: [
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      DateFormatter.shortDate(visit.visitDate),
-                      style: Theme.of(context).textTheme.displayMedium,
-                    ),
-                    if ((visit.diagnosis ?? '').isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        'Diagnosis',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        visit.diagnosis!,
-                        style: Theme.of(context).textTheme.bodyLarge,
-                      ),
-                    ],
-                    if ((visit.notes ?? '').isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.lg),
-                      Text(
-                        'Notes',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        visit.notes!,
-                        style: Theme.of(context).textTheme.bodyLarge,
-                      ),
-                    ],
-                  ],
+    return AppScaffold(
+      body: visitState.when(
+        loading: () => const AppLoading(),
+        error: (error, _) => AppErrorView(
+          message: error is AppError ? error.message : 'Failed to load visit.',
+          onRetry: () => ref.invalidate(visitDetailProvider(visitId)),
+        ),
+        data: (visit) => ListView(
+          padding: const EdgeInsets.all(AppSpacing.pagePadding),
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => context.canPop()
+                      ? context.pop()
+                      : context.go('/patients/$patientId'),
+                  icon: const Icon(Icons.arrow_back_rounded),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Text('Treatments', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: AppSpacing.md),
-              if (visit.treatments.isEmpty)
-                const AppCard(
-                  child: Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: Text('No treatments recorded.'),
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: visit.treatments
-                      .map(
-                        (treatment) => AppBadge(label: treatment.treatmentName),
-                      )
-                      .toList(),
+                Text(
+                  'Visit Detail',
+                  style: Theme.of(context).textTheme.displayMedium,
                 ),
-              const SizedBox(height: AppSpacing.xl),
-              Text(
-                'Medications',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (visit.medications.isEmpty)
-                const AppCard(
-                  child: Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: Text('No medications recorded.'),
+                const Spacer(),
+                OutlinedButton.icon(
+                  onPressed: () => context.push(
+                    '/patients/$patientId/visits/$visitId/prescription',
                   ),
-                )
-              else
-                ...visit.medications.map(
-                  (medication) => Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            medication.medicationName,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            '${medication.dosage} • Qty ${medication.quantity}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: const Text('PDF'),
                 ),
-              const SizedBox(height: AppSpacing.xl),
-              AppSectionHeader(
-                title: 'Photos',
-                action: TextButton.icon(
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton.icon(
                   onPressed: () =>
                       context.push('/patients/$patientId/visits/$visitId/edit'),
-                  icon: const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('Add'),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit Visit'),
                 ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            PatientVisitHeader(patient: patient),
+            const SizedBox(height: 22),
+            _SectionCard(
+              icon: Icons.description_outlined,
+              title: 'Visit Details',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 32,
+                    runSpacing: 14,
+                    children: [
+                      HeaderMetric(
+                        label: 'VISIT DATE',
+                        value: DateFormatter.shortDate(visit.visitDate),
+                      ),
+                      HeaderMetric(
+                        label: 'FOLLOW-UP',
+                        value: !visit.followUpRequired
+                            ? 'Not needed'
+                            : visit.followUpDate == null
+                            ? 'Required'
+                            : DateFormatter.shortDate(visit.followUpDate!),
+                      ),
+                    ],
+                  ),
+                  _TextBlock(label: 'Diagnosis', text: visit.diagnosis),
+                  _TextBlock(label: 'Notes', text: visit.notes),
+                  _TextBlock(
+                    label: 'Follow-up notes',
+                    text: visit.followUpNotes,
+                  ),
+                ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              if (visit.photos.isEmpty)
-                const AppCard(
-                  child: Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: Text('No photos uploaded.'),
-                  ),
-                )
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: visit.photos.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: AppSpacing.md,
-                    crossAxisSpacing: AppSpacing.md,
-                    childAspectRatio: 1,
-                  ),
-                  itemBuilder: (context, index) {
-                    final photo = visit.photos[index];
-                    return Stack(
-                      fit: StackFit.expand,
+            ),
+            const SizedBox(height: 24),
+            _SectionCard(
+              icon: Icons.medical_services_outlined,
+              title: 'Treatments',
+              child: visit.treatments.isEmpty
+                  ? const Text('No treatments recorded.')
+                  : Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: visit.treatments
+                          .map(
+                            (treatment) =>
+                                AppBadge(label: treatment.treatmentName),
+                          )
+                          .toList(),
+                    ),
+            ),
+            const SizedBox(height: 24),
+            _SectionCard(
+              icon: Icons.medication_outlined,
+              title: 'Medications',
+              child: visit.medications.isEmpty
+                  ? const Text('No medications recorded.')
+                  : Column(
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            AppSpacing.radiusMd,
-                          ),
-                          child: InkWell(
-                            onTap: () => _openPhoto(context, photo),
-                            child: CachedNetworkImage(
-                              imageUrl: photo.photoUrl,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: CircleAvatar(
-                            backgroundColor: Colors.black54,
-                            child: IconButton(
-                              onPressed: () =>
-                                  _deletePhoto(context, ref, photo.id),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Colors.white,
+                        for (final (index, medication)
+                            in visit.medications.indexed) ...[
+                          if (index > 0) const Divider(height: 24),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  medication.medicationName,
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                        if ((photo.caption ?? '').isNotEmpty)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: Container(
-                              padding: const EdgeInsets.all(AppSpacing.sm),
-                              color: Colors.black45,
-                              child: Text(
-                                photo.caption!,
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: Colors.white),
+                              Text(
+                                '${medication.dosage} • Qty ${medication.quantity}',
+                                style: Theme.of(context).textTheme.bodyMedium,
                               ),
-                            ),
+                            ],
                           ),
+                        ],
                       ],
-                    );
-                  },
-                ),
-            ],
-          ),
+                    ),
+            ),
+            const SizedBox(height: 24),
+            _SectionCard(
+              icon: Icons.photo_library_outlined,
+              title: 'Photos',
+              trailing: TextButton.icon(
+                onPressed: () =>
+                    context.push('/patients/$patientId/visits/$visitId/edit'),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Add'),
+              ),
+              child: visit.photos.isEmpty
+                  ? const Text('No photos uploaded.')
+                  : GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: visit.photos.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 240,
+                            mainAxisSpacing: AppSpacing.md,
+                            crossAxisSpacing: AppSpacing.md,
+                          ),
+                      itemBuilder: (context, index) =>
+                          _photoTile(context, ref, visit.photos[index]),
+                    ),
+            ),
+            const SizedBox(height: 24),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _photoTile(BuildContext context, WidgetRef ref, VisitPhoto photo) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          child: InkWell(
+            onTap: () => _openPhoto(context, photo),
+            child: CachedNetworkImage(
+              imageUrl: photo.photoUrl,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: CircleAvatar(
+            backgroundColor: Colors.black54,
+            child: IconButton(
+              onPressed: () => _deletePhoto(context, ref, photo.id),
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+        if ((photo.caption ?? '').isNotEmpty)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              color: Colors.black45,
+              child: Text(
+                photo.caption!,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: Colors.white),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -292,6 +297,67 @@ class VisitDetailScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A titled card, matching the section cards on the visit form.
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.icon,
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget child;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: AppColors.info),
+              const SizedBox(width: 10),
+              Text(title, style: Theme.of(context).textTheme.titleLarge),
+              const Spacer(),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 18),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// A labelled paragraph, left out entirely when there is nothing to show.
+class _TextBlock extends StatelessWidget {
+  const _TextBlock({required this.label, required this.text});
+
+  final String label;
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    if ((text ?? '').isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 4),
+          Text(text!, style: Theme.of(context).textTheme.bodyLarge),
+        ],
       ),
     );
   }
