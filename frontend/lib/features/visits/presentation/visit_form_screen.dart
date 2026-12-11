@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../../../core/api/master_repository.dart';
+import '../../../core/auth/auth_controller.dart';
 import '../../../core/api/api_response.dart';
 import '../../../core/models/master_data.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -20,10 +21,13 @@ import '../../../core/widgets/app_scaffold.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/responsive_split_row.dart';
 import '../../../core/widgets/snack_service.dart';
+import '../../patients/domain/patient_models.dart';
 import '../../patients/presentation/patient_detail_screen.dart';
 import '../data/visit_repository.dart';
-import 'widgets/patient_visit_header.dart';
 import '../domain/visit_models.dart';
+import 'widgets/consent_form_screen.dart';
+import 'widgets/dental_findings_table.dart';
+import 'widgets/patient_visit_header.dart';
 
 final visitDetailProvider = FutureProvider.family<Visit, String>((
   ref,
@@ -69,6 +73,8 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
   final List<XFile> _newPhotos = <XFile>[];
   final List<TextEditingController> _captionControllers =
       <TextEditingController>[];
+  DentalFindingsController _findings = DentalFindingsController();
+  VisitConsentPayload? _consent;
 
   @override
   void dispose() {
@@ -78,6 +84,7 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
     _treatmentSearchController.dispose();
     _medicationSearchController.dispose();
     _speech.cancel();
+    _findings.dispose();
     for (final controller in _dosageControllers.values) {
       controller.dispose();
     }
@@ -119,6 +126,8 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
           _followUpRequired = visit.followUpRequired;
           _followUpDate = visit.followUpDate;
           _followUpNotesController.text = visit.followUpNotes ?? '';
+          _findings.dispose();
+          _findings = DentalFindingsController(initial: visit.dentalFindings);
           _selectedTreatmentIds.addAll(
             visit.treatments.map((item) => item.treatmentId),
           );
@@ -228,6 +237,34 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
                           maxLines: 6,
                           suffixIcon: _speechButton(_notesController),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.grid_view_rounded,
+                              color: AppColors.info,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Dental Findings (U / L)',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Record the tooth number and what was found, for the upper and lower arch. Empty rows are ignored.',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 16),
+                        DentalFindingsTable(controller: _findings),
                       ],
                     ),
                   ),
@@ -409,16 +446,32 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  _ConsentCard(
+                    existing: existingVisit?.consent,
+                    captured: _consent,
+                    onTakeConsent: isEditing
+                        ? null
+                        : () => _takeConsent(patient),
+                  ),
+                  const SizedBox(height: 20),
                   AppCard(
                     child: Column(
                       children: [
+                        if (!isEditing && _consent == null) ...[
+                          Text(
+                            'Patient consent must be signed before saving.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: AppColors.error),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         AppButton(
-                          label: isEditing
-                              ? 'Save Visit Record'
-                              : 'Save Visit Record',
+                          label: 'Save Visit Record',
                           icon: Icons.save_outlined,
                           isLoading: _submitting,
-                          onPressed: _submitting
+                          onPressed:
+                              _submitting || (!isEditing && _consent == null)
                               ? null
                               : () => _submit(existingVisit),
                         ),
@@ -751,7 +804,40 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
     );
   }
 
+  Future<void> _takeConsent(Patient? patient) async {
+    final treatments = ref.read(treatmentsProvider).asData?.value ?? const [];
+    final procedures = treatments
+        .where((treatment) => _selectedTreatmentIds.contains(treatment.id))
+        .map((treatment) => treatment.name)
+        .join(', ');
+    final user = ref.read(authControllerProvider).user;
+    final result = await showConsentForm(
+      context,
+      patientName: patient?.name ?? '',
+      doctorName: _consent?.doctorName ?? user?.name ?? '',
+      procedures: procedures.isNotEmpty
+          ? procedures
+          : (_consent?.procedures ?? _diagnosisController.text.trim()),
+      initialLanguage: _consent?.language ?? 'en',
+    );
+    if (result != null && mounted) {
+      setState(() => _consent = result);
+    }
+  }
+
   Future<void> _submit(Visit? existingVisit) async {
+    final findingsProblem = _findings.validate();
+    if (findingsProblem != null) {
+      SnackService.showWarning(context, findingsProblem);
+      return;
+    }
+    if (existingVisit == null && _consent == null) {
+      SnackService.showWarning(
+        context,
+        'Take the patient consent before saving the visit.',
+      );
+      return;
+    }
     setState(() => _submitting = true);
 
     final medicationItems = _selectedMedicationIds
@@ -786,6 +872,8 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
               followUpNotes: _followUpNotesController.text.trim().isEmpty
                   ? null
                   : _followUpNotesController.text.trim(),
+              dentalFindings: _findings.toFindings(),
+              consent: _consent!,
             ),
           )
         : await repository.updateVisit(
@@ -804,6 +892,7 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
               followUpNotes: _followUpNotesController.text.trim().isEmpty
                   ? null
                   : _followUpNotesController.text.trim(),
+              dentalFindings: _findings.toFindings(),
             ),
           );
 
@@ -853,6 +942,124 @@ class _VisitFormScreenState extends ConsumerState<VisitFormScreen> {
     if (mounted) {
       setState(() => _submitting = false);
     }
+  }
+}
+
+/// Shows whether consent was taken, and opens the consent form for new visits.
+class _ConsentCard extends StatelessWidget {
+  const _ConsentCard({
+    required this.existing,
+    required this.captured,
+    required this.onTakeConsent,
+  });
+
+  final VisitConsent? existing;
+  final VisitConsentPayload? captured;
+  final VoidCallback? onTakeConsent;
+
+  static String _languageName(String code) =>
+      code == 'ta' ? 'Tamil (தமிழ்)' : 'English';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final signed = existing != null || captured != null;
+    final language = existing?.language ?? captured?.language;
+    final signer = existing?.signerName ?? captured?.signerName;
+    final relationship =
+        existing?.signerRelationship ?? captured?.signerRelationship;
+    final dentist = existing?.dentistName ?? captured?.dentistName;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                signed ? Icons.verified_rounded : Icons.assignment_outlined,
+                color: signed ? AppColors.success : AppColors.warning,
+              ),
+              const SizedBox(width: 10),
+              Text('Patient Consent', style: theme.textTheme.titleLarge),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (!signed)
+            Text(
+              onTakeConsent == null
+                  ? 'No consent form was recorded for this visit.'
+                  : 'Required for every treatment. The patient (or relative / guardian) and the dentist sign on this tablet, in English or Tamil.',
+              style: theme.textTheme.bodyMedium,
+            )
+          else ...[
+            Text(
+              'Signed in ${_languageName(language!)}',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: AppColors.success,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              relationship == null
+                  ? 'Patient: $signer'
+                  : '$relationship: $signer',
+              style: theme.textTheme.bodyLarge,
+            ),
+            Text('Dentist: $dentist', style: theme.textTheme.bodyLarge),
+            if (captured != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (final (label, png) in [
+                    ('Patient', captured!.patientSignaturePng),
+                    ('Dentist', captured!.dentistSignaturePng),
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: theme.textTheme.labelMedium),
+                            Container(
+                              height: 56,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                border: Border.all(color: AppColors.border),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Image.memory(png, fit: BoxFit.contain),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+          if (onTakeConsent != null) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: signed
+                  ? OutlinedButton.icon(
+                      onPressed: onTakeConsent,
+                      icon: const Icon(Icons.edit_note_rounded),
+                      label: const Text('Redo Consent'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: onTakeConsent,
+                      icon: const Icon(Icons.draw_outlined),
+                      label: const Text('Take Consent'),
+                    ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

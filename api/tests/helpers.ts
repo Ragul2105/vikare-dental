@@ -26,6 +26,28 @@ export class FakeBucket {
   async delete(key: string) {
     this.objects.delete(key);
   }
+  /** Number of stored objects whose key starts with the prefix. */
+  count(prefix: string) {
+    return [...this.objects.keys()].filter((k) => k.startsWith(prefix)).length;
+  }
+}
+
+/** A 1x1 PNG, standing in for a drawn signature. */
+export const SIGNATURE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+/** A signed consent form, as the app sends it with every new visit. */
+export function consentPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    language: "en",
+    doctor_name: "Admin",
+    procedures: "Scaling",
+    signer_name: "Visit Patient",
+    patient_signature: SIGNATURE_PNG,
+    dentist_name: "Admin",
+    dentist_signature: SIGNATURE_PNG,
+    ...overrides,
+  };
 }
 
 export const bucket = new FakeBucket();
@@ -93,7 +115,7 @@ export const createStaffUser = () => createUser("Staff", "staff", "5678");
 
 export async function resetDb() {
   await testDb.execute(sql`
-    truncate table whatsapp_messages, activity_logs, prescriptions, visit_photos, visit_medications,
+    truncate table whatsapp_messages, activity_logs, prescriptions, visit_consents, visit_photos, visit_medications,
       visit_treatments, visits, appointments, patients, inventory_items, medication_masters,
       treatment_masters, users restart identity cascade`);
   await testDb.execute(sql`alter sequence patient_uid_seq restart with 1`);

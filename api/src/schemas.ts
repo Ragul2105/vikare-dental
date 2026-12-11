@@ -95,6 +95,44 @@ const medicationItem = z.object({
   quantity: z.number().int().min(1),
 });
 
+// One row of the U / L table on the case sheet. Blank tooth numbers are stored as null.
+export const dentalFinding = z.object({
+  arch: z.enum(["U", "L"]),
+  tooth: z
+    .string()
+    .trim()
+    .max(20)
+    .nullish()
+    .transform((v) => v || null),
+  finding: z.string().trim().min(1).max(500),
+});
+const dentalFindings = z.array(dentalFinding).max(64);
+
+// A drawn signature, PNG, base64-encoded. Decoded and checked in the visit service.
+const signaturePng = z.string().min(1).max(2_000_000);
+
+export const visitConsentCreate = z.object({
+  language: z.enum(["en", "ta"]),
+  doctor_name: z.string().trim().min(1).max(150),
+  procedures: z.string().trim().min(1).max(5000),
+  signer_name: z.string().trim().min(1).max(150),
+  signer_relationship: z
+    .string()
+    .trim()
+    .max(50)
+    .nullish()
+    .transform((v) => v || null),
+  patient_signature: signaturePng,
+  dentist_name: z.string().trim().min(1).max(150),
+  dentist_signature: signaturePng,
+  dentist_notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .nullish()
+    .transform((v) => v || null),
+});
+
 export const visitCreate = z.object({
   patient_id: id,
   appointment_id: id.nullish(),
@@ -106,6 +144,9 @@ export const visitCreate = z.object({
   follow_up_required: z.boolean().default(false),
   follow_up_date: isoDate.nullish(),
   follow_up_notes: z.string().nullish(),
+  dental_findings: dentalFindings.default([]),
+  // Every new visit needs the patient's signed consent.
+  consent: visitConsentCreate,
 });
 
 export const visitUpdate = z.object({
@@ -116,6 +157,7 @@ export const visitUpdate = z.object({
   follow_up_required: z.boolean().nullish(),
   follow_up_date: isoDate.nullish(),
   follow_up_notes: z.string().nullish(),
+  dental_findings: dentalFindings.optional(),
 });
 
 const staffProfile = {

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { activityLogs, appointments, medicationMasters, treatmentMasters, visitMedications, visitTreatments } from "../src/db/schema";
-import { bucket, call, createAdmin, get, patch, post, testDb, useCleanDb } from "./helpers";
+import { activityLogs, appointments, medicationMasters, treatmentMasters, visitConsents, visitMedications, visitTreatments } from "../src/db/schema";
+import { bucket, call, consentPayload, createAdmin, get, patch, post, testDb, useCleanDb } from "./helpers";
 
 useCleanDb();
 
@@ -22,7 +22,7 @@ async function setup() {
 const jpeg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], "x.jpg", { type: "image/jpeg" });
 
 async function createVisit(admin: { token: string }, patientId: string, extra: Record<string, unknown> = {}) {
-  const res = await post("/visits", { patient_id: patientId, visit_date: "2026-04-24", ...extra }, admin.token);
+  const res = await post("/visits", { patient_id: patientId, visit_date: "2026-04-24", consent: consentPayload(), ...extra }, admin.token);
   expect(res.status).toBe(201);
   return res.json();
 }
@@ -39,6 +39,7 @@ describe("visits", () => {
         diagnosis: "General checkup",
         treatment_ids: [cleaning.id, filling.id],
         medication_items: [{ medication_id: ibuprofen.id, dosage: "400mg", quantity: 2 }],
+        consent: consentPayload(),
       },
       admin.token,
     );
@@ -66,7 +67,7 @@ describe("visits", () => {
     const appt = await (
       await post("/appointments", { patient_id: other.id, scheduled_at: "2026-04-24T10:00:00+05:30", duration_minutes: 30 }, admin.token)
     ).json();
-    const res = await post("/visits", { patient_id: patient.id, appointment_id: appt.id, visit_date: "2026-04-24" }, admin.token);
+    const res = await post("/visits", { patient_id: patient.id, appointment_id: appt.id, visit_date: "2026-04-24", consent: consentPayload() }, admin.token);
     expect(res.status).toBe(409);
     expect((await testDb.select().from(appointments).where(eq(appointments.id, appt.id)))[0].status).toBe("scheduled");
   });
@@ -75,7 +76,7 @@ describe("visits", () => {
     const { admin, patient, cleaning } = await setup();
     const res = await post(
       "/visits",
-      { patient_id: patient.id, visit_date: "2026-04-24", treatment_ids: [cleaning.id, "00000000-0000-0000-0000-000000000000"] },
+      { patient_id: patient.id, visit_date: "2026-04-24", treatment_ids: [cleaning.id, "00000000-0000-0000-0000-000000000000"], consent: consentPayload() },
       admin.token,
     );
     expect(res.status).toBe(404);
@@ -132,7 +133,7 @@ describe("visit photos", () => {
     const [photo] = await up.json();
     expect(photo).toMatchObject({ caption: "Before", uploaded_by: admin.id });
     expect(photo.photo_url).toMatch(/^\/api\/v1\/assets\/visit-photos\/2026\/04\/.+\.jpg\?exp=\d+&sig=[0-9a-f]{64}$/);
-    expect(bucket.objects.size).toBe(1);
+    expect(bucket.count("visit-photos/")).toBe(1);
 
     // The visit response carries a fresh signed URL and the same photo.
     const reloaded = await (await get(`/visits/${v.id}`, admin.token)).json();
@@ -150,7 +151,7 @@ describe("visit photos", () => {
 
     const del = await call("DELETE", `/visits/${v.id}/photos/${photo.id}`, { token: admin.token });
     expect(del.status).toBe(204);
-    expect(bucket.objects.size).toBe(0);
+    expect(bucket.count("visit-photos/")).toBe(0);
     expect((await call("DELETE", `/visits/${v.id}/photos/${photo.id}`, { token: admin.token })).status).toBe(404);
   });
 
@@ -165,7 +166,7 @@ describe("visit photos", () => {
     const many = new FormData();
     for (let i = 0; i < 11; i++) many.append("files", jpeg());
     expect((await call("POST", `/visits/${v.id}/photos`, { token: admin.token, form: many })).status).toBe(400);
-    expect(bucket.objects.size).toBe(0);
+    expect(bucket.count("visit-photos/")).toBe(0);
 
     const none = new FormData();
     expect((await call("POST", `/visits/${v.id}/photos`, { token: admin.token, form: none })).status).toBe(400);
@@ -201,7 +202,7 @@ describe("prescriptions", () => {
 
     const again = await (await post(`/visits/${v.id}/prescription`, {}, admin.token)).json();
     expect(again.id).toBe(rx.id);
-    expect(bucket.objects.size).toBe(1);
+    expect(bucket.count("prescriptions/")).toBe(1);
     expect((await get(`/visits/${v.id}/prescription`, admin.token)).status).toBe(200);
 
     const pdf = await get(rx.pdf_url.replace("/api/v1", ""));
@@ -230,5 +231,92 @@ describe("activity log for visits", () => {
     await createVisit(admin, patient.id);
     const rows = await testDb.select().from(activityLogs).where(eq(activityLogs.entityType, "visits"));
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("visit consent and dental findings", () => {
+  const findings = [
+    { arch: "U", tooth: "16", finding: "Deep caries" },
+    { arch: "L", tooth: null, finding: "Generalised calculus" },
+  ];
+
+  it("refuses a new visit without a signed consent form", async () => {
+    const { admin, patient } = await setup();
+    const res = await post("/visits", { patient_id: patient.id, visit_date: "2026-04-24" }, admin.token);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error_code).toBe("VALIDATION_ERROR");
+
+    const unsigned = await post(
+      "/visits",
+      { patient_id: patient.id, visit_date: "2026-04-24", consent: consentPayload({ dentist_signature: "" }) },
+      admin.token,
+    );
+    expect(unsigned.status).toBe(422);
+    expect(await testDb.select().from(visitConsents)).toHaveLength(0);
+  });
+
+  it("refuses a signature that is not a PNG, and stores nothing", async () => {
+    const { admin, patient } = await setup();
+    const res = await post(
+      "/visits",
+      { patient_id: patient.id, visit_date: "2026-04-24", consent: consentPayload({ patient_signature: btoa("not a png") }) },
+      admin.token,
+    );
+    expect(res.status).toBe(422);
+    expect((await res.json()).message).toContain("patient_signature");
+    expect(await (await get(`/patients/${patient.id}/visits`, admin.token)).json()).toHaveLength(0);
+    expect(bucket.count("visit-consents/")).toBe(0);
+  });
+
+  it("stores the consent and findings and returns them with signed signature URLs", async () => {
+    const { admin, patient } = await setup();
+    const v = await createVisit(admin, patient.id, {
+      dental_findings: findings,
+      consent: consentPayload({
+        language: "ta",
+        signer_name: "Ravi",
+        signer_relationship: "Son",
+        dentist_notes: "Explained in Tamil",
+      }),
+    });
+    expect(v.dental_findings).toEqual(findings);
+    expect(v.consent).toMatchObject({
+      language: "ta",
+      doctor_name: "Admin",
+      procedures: "Scaling",
+      signer_name: "Ravi",
+      signer_relationship: "Son",
+      dentist_name: "Admin",
+      dentist_notes: "Explained in Tamil",
+    });
+    expect(v.consent.patient_signature_url).toMatch(/^\/api\/v1\/assets\/visit-consents\/2026\/04\/.+\/patient-signature\.png\?exp=/);
+    expect(bucket.count("visit-consents/")).toBe(2);
+
+    const png = await get(v.consent.dentist_signature_url.replace("/api/v1", ""));
+    expect(png.status).toBe(200);
+    expect(png.headers.get("content-type")).toBe("image/png");
+
+    const [listed] = await (await get(`/patients/${patient.id}/visits`, admin.token)).json();
+    expect(listed.dental_findings).toEqual(findings);
+    expect(listed.consent.signer_name).toBe("Ravi");
+  });
+
+  it("validates findings and replaces them on update", async () => {
+    const { admin, patient } = await setup();
+    const bad = await post(
+      "/visits",
+      { patient_id: patient.id, visit_date: "2026-04-24", consent: consentPayload(), dental_findings: [{ arch: "X", finding: "?" }] },
+      admin.token,
+    );
+    expect(bad.status).toBe(422);
+
+    const v = await createVisit(admin, patient.id, { dental_findings: findings });
+    const notesOnly = await (await patch(`/visits/${v.id}`, { notes: "x" }, admin.token)).json();
+    expect(notesOnly.dental_findings).toEqual(findings);
+    const replaced = await (
+      await patch(`/visits/${v.id}`, { dental_findings: [{ arch: "U", tooth: "11", finding: "Fractured" }] }, admin.token)
+    ).json();
+    expect(replaced.dental_findings).toEqual([{ arch: "U", tooth: "11", finding: "Fractured" }]);
+    expect(replaced.consent.signer_name).toBe("Visit Patient");
   });
 });

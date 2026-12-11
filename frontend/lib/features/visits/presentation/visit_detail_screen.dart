@@ -15,8 +15,10 @@ import '../../../core/widgets/app_scaffold.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/snack_service.dart';
 import '../data/visit_repository.dart';
+import '../domain/consent_text.dart';
 import '../domain/visit_models.dart';
 import 'visit_form_screen.dart' show visitDetailProvider;
+import 'widgets/dental_findings_table.dart';
 import 'widgets/patient_visit_header.dart';
 import '../../patients/presentation/patient_detail_screen.dart';
 
@@ -113,6 +115,20 @@ class VisitDetailScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 24),
+            _SectionCard(
+              icon: Icons.grid_view_rounded,
+              title: 'Dental Findings (U / L)',
+              child: DentalFindingsView(findings: visit.dentalFindings),
+            ),
+            const SizedBox(height: 24),
+            _SectionCard(
+              icon: visit.consent == null
+                  ? Icons.assignment_outlined
+                  : Icons.verified_outlined,
+              title: 'Patient Consent',
+              child: _ConsentSummary(consent: visit.consent),
             ),
             const SizedBox(height: 24),
             _SectionCard(
@@ -357,6 +373,125 @@ class _TextBlock extends StatelessWidget {
           Text(label, style: Theme.of(context).textTheme.labelMedium),
           const SizedBox(height: 4),
           Text(text!, style: Theme.of(context).textTheme.bodyLarge),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConsentSummary extends StatelessWidget {
+  const _ConsentSummary({required this.consent});
+
+  final VisitConsent? consent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final consent = this.consent;
+    if (consent == null) {
+      return const Row(
+        children: [
+          Icon(Icons.info_outline_rounded, color: AppColors.warning),
+          SizedBox(width: AppSpacing.sm),
+          Expanded(child: Text('No consent form recorded for this visit.')),
+        ],
+      );
+    }
+
+    final text = ConsentText.of(consent.language);
+    final signer = consent.signerRelationship == null
+        ? '${consent.signerName} (patient)'
+        : '${consent.signerName} (${consent.signerRelationship})';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.verified_rounded, color: AppColors.success),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                '${text.title} • signed in ${text.languageLabel} on '
+                '${DateFormatter.shortDate(consent.signedAt)}',
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          'Doctor: Dr. ${consent.doctorName.replaceFirst(RegExp(r'^Dr\.?\s*'), '')}',
+          style: theme.textTheme.bodyLarge,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Procedure(s): ${consent.procedures}',
+          style: theme.textTheme.bodyLarge,
+        ),
+        if ((consent.dentistNotes ?? '').isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Notes: ${consent.dentistNotes}',
+            style: theme.textTheme.bodyLarge,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.md,
+          children: [
+            _SignatureTile(
+              label: 'Patient / relative / guardian',
+              name: signer,
+              url: consent.patientSignatureUrl,
+            ),
+            _SignatureTile(
+              label: 'Dentist',
+              name: consent.dentistName,
+              url: consent.dentistSignatureUrl,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SignatureTile extends StatelessWidget {
+  const _SignatureTile({
+    required this.label,
+    required this.name,
+    required this.url,
+  });
+
+  final String label;
+  final String name;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 280,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelMedium),
+          const SizedBox(height: AppSpacing.xs),
+          Container(
+            height: 90,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AppColors.border),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            ),
+            child: url == null
+                ? const Center(child: Text('Signature unavailable'))
+                : CachedNetworkImage(imageUrl: url!, fit: BoxFit.contain),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(name, style: theme.textTheme.bodyLarge),
         ],
       ),
     );

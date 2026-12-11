@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import '../../../core/config/app_config.dart';
 
 class VisitPhoto {
@@ -70,6 +73,117 @@ class VisitMedication {
       );
 }
 
+/// One row of the U / L table: a tooth and what was found on it.
+class DentalFinding {
+  const DentalFinding({required this.arch, this.tooth, required this.finding});
+
+  /// 'U' (upper) or 'L' (lower).
+  final String arch;
+  final String? tooth;
+  final String finding;
+
+  factory DentalFinding.fromJson(Map<String, dynamic> json) => DentalFinding(
+    arch: json['arch'] as String? ?? 'U',
+    tooth: json['tooth'] as String?,
+    finding: json['finding'] as String? ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {
+    'arch': arch,
+    'tooth': (tooth ?? '').trim().isEmpty ? null : tooth!.trim(),
+    'finding': finding.trim(),
+  };
+}
+
+/// The signed consent form saved with a visit.
+class VisitConsent {
+  const VisitConsent({
+    required this.id,
+    required this.language,
+    required this.doctorName,
+    required this.procedures,
+    required this.signerName,
+    this.signerRelationship,
+    this.patientSignatureUrl,
+    required this.dentistName,
+    this.dentistSignatureUrl,
+    this.dentistNotes,
+    required this.signedAt,
+  });
+
+  final String id;
+
+  /// 'en' or 'ta'.
+  final String language;
+  final String doctorName;
+  final String procedures;
+  final String signerName;
+  final String? signerRelationship;
+  final String? patientSignatureUrl;
+  final String dentistName;
+  final String? dentistSignatureUrl;
+  final String? dentistNotes;
+  final DateTime signedAt;
+
+  factory VisitConsent.fromJson(Map<String, dynamic> json) {
+    String? url(String key) {
+      final value = json[key] as String?;
+      return value == null ? null : AppConfig.resolveUrl(value);
+    }
+
+    return VisitConsent(
+      id: json['id'] as String,
+      language: json['language'] as String? ?? 'en',
+      doctorName: json['doctor_name'] as String? ?? '',
+      procedures: json['procedures'] as String? ?? '',
+      signerName: json['signer_name'] as String? ?? '',
+      signerRelationship: json['signer_relationship'] as String?,
+      patientSignatureUrl: url('patient_signature_url'),
+      dentistName: json['dentist_name'] as String? ?? '',
+      dentistSignatureUrl: url('dentist_signature_url'),
+      dentistNotes: json['dentist_notes'] as String?,
+      signedAt: DateTime.parse(json['signed_at'] as String).toLocal(),
+    );
+  }
+}
+
+/// Consent captured on the tablet, sent once when the visit is created.
+class VisitConsentPayload {
+  const VisitConsentPayload({
+    required this.language,
+    required this.doctorName,
+    required this.procedures,
+    required this.signerName,
+    this.signerRelationship,
+    required this.patientSignaturePng,
+    required this.dentistName,
+    required this.dentistSignaturePng,
+    this.dentistNotes,
+  });
+
+  final String language;
+  final String doctorName;
+  final String procedures;
+  final String signerName;
+  final String? signerRelationship;
+  final Uint8List patientSignaturePng;
+  final String dentistName;
+  final Uint8List dentistSignaturePng;
+  final String? dentistNotes;
+
+  Map<String, dynamic> toJson() => {
+    'language': language,
+    'doctor_name': doctorName,
+    'procedures': procedures,
+    'signer_name': signerName,
+    'signer_relationship': signerRelationship,
+    'patient_signature': base64Encode(patientSignaturePng),
+    'dentist_name': dentistName,
+    'dentist_signature': base64Encode(dentistSignaturePng),
+    'dentist_notes': dentistNotes,
+  };
+}
+
 class Visit {
   const Visit({
     required this.id,
@@ -84,6 +198,8 @@ class Visit {
     this.followUpRequired = false,
     this.followUpDate,
     this.followUpNotes,
+    this.dentalFindings = const <DentalFinding>[],
+    this.consent,
   });
 
   final String id;
@@ -98,6 +214,8 @@ class Visit {
   final bool followUpRequired;
   final DateTime? followUpDate;
   final String? followUpNotes;
+  final List<DentalFinding> dentalFindings;
+  final VisitConsent? consent;
 
   factory Visit.fromJson(Map<String, dynamic> json) => Visit(
     id: json['id'] as String,
@@ -120,6 +238,13 @@ class Visit {
         ? null
         : DateTime.parse(json['follow_up_date'] as String),
     followUpNotes: json['follow_up_notes'] as String?,
+    dentalFindings:
+        (json['dental_findings'] as List<dynamic>? ?? const <dynamic>[])
+            .map((item) => DentalFinding.fromJson(item as Map<String, dynamic>))
+            .toList(growable: false),
+    consent: json['consent'] == null
+        ? null
+        : VisitConsent.fromJson(json['consent'] as Map<String, dynamic>),
   );
 }
 
@@ -153,6 +278,8 @@ class VisitCreatePayload {
     this.followUpRequired = false,
     this.followUpDate,
     this.followUpNotes,
+    this.dentalFindings = const <DentalFinding>[],
+    required this.consent,
   });
 
   final String patientId;
@@ -165,6 +292,8 @@ class VisitCreatePayload {
   final bool followUpRequired;
   final DateTime? followUpDate;
   final String? followUpNotes;
+  final List<DentalFinding> dentalFindings;
+  final VisitConsentPayload consent;
 
   Map<String, dynamic> toJson() => {
     'patient_id': patientId,
@@ -178,6 +307,8 @@ class VisitCreatePayload {
     'follow_up_required': followUpRequired,
     'follow_up_date': followUpDate?.toIso8601String().split('T').first,
     'follow_up_notes': followUpNotes,
+    'dental_findings': dentalFindings.map((item) => item.toJson()).toList(),
+    'consent': consent.toJson(),
   };
 }
 
@@ -190,6 +321,7 @@ class VisitUpdatePayload {
     this.followUpRequired,
     this.followUpDate,
     this.followUpNotes,
+    this.dentalFindings,
   });
 
   final String? notes;
@@ -199,6 +331,7 @@ class VisitUpdatePayload {
   final bool? followUpRequired;
   final DateTime? followUpDate;
   final String? followUpNotes;
+  final List<DentalFinding>? dentalFindings;
 
   Map<String, dynamic> toJson() => {
     if (notes != null) 'notes': notes,
@@ -212,5 +345,7 @@ class VisitUpdatePayload {
     if (followUpDate != null)
       'follow_up_date': followUpDate!.toIso8601String().split('T').first,
     if (followUpNotes != null) 'follow_up_notes': followUpNotes,
+    if (dentalFindings != null)
+      'dental_findings': dentalFindings!.map((item) => item.toJson()).toList(),
   };
 }

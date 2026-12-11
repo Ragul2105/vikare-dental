@@ -22,6 +22,7 @@ class AppTextField extends StatelessWidget {
     this.onChanged,
     this.enableHandwriting = true,
     this.inputFormatters,
+    this.isRequired = false,
   });
 
   final TextEditingController? controller;
@@ -37,6 +38,9 @@ class AppTextField extends StatelessWidget {
   final Widget? suffixIcon;
   final Widget? prefixIcon;
   final ValueChanged<String>? onChanged;
+
+  /// Marks the label with a red star, for fields that must be filled.
+  final bool isRequired;
 
   /// Applied after the filter implied by [keyboardType], e.g. a length limit.
   final List<TextInputFormatter>? inputFormatters;
@@ -100,7 +104,20 @@ class AppTextField extends StatelessWidget {
       onTap: onTap,
       onChanged: onChanged,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: isRequired ? null : label,
+        label: isRequired && label != null
+            ? Text.rich(
+                TextSpan(
+                  text: label,
+                  children: const [
+                    TextSpan(
+                      text: ' *',
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                  ],
+                ),
+              )
+            : null,
         hintText: hint,
         suffixIcon: _buildSuffix(context),
         prefixIcon: prefixIcon,

@@ -26,6 +26,18 @@ const JPEG = Uint8Array.from(
   (c) => c.charCodeAt(0),
 );
 
+// A 1x1 PNG standing in for a drawn signature; every new visit needs a signed consent form.
+const SIGNATURE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+const CONSENT = {
+  language: "en",
+  doctor_name: ADMIN_NAME,
+  procedures: "e2e procedure",
+  signer_name: "E2E Patient",
+  patient_signature: SIGNATURE_PNG,
+  dentist_name: ADMIN_NAME,
+  dentist_signature: SIGNATURE_PNG,
+};
+
 async function call(method, path, { token, json, form } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -355,7 +367,7 @@ await step("unknown patient 404, bad duration 422, bad timestamp 422", async () 
 section("Visits");
 let visitId, scheduledApptId;
 await step("POST /visits creates with treatments and medications", async () => {
-  const r = await call("POST", "/visits", { token: staff, json: { patient_id: patientId, visit_date: FAR, diagnosis: "Caries", notes: "e2e", treatment_ids: [treatmentId], medication_items: [{ medication_id: medicationId, dosage: "1-0-1", quantity: 10 }] } });
+  const r = await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patientId, visit_date: FAR, diagnosis: "Caries", notes: "e2e", treatment_ids: [treatmentId], medication_items: [{ medication_id: medicationId, dosage: "1-0-1", quantity: 10 }] } });
   eq(r.status, 201, "status");
   eq(r.data.treatments.map((t) => t.treatment_name), [tName], "treatments");
   eq(r.data.medications.map((m) => [m.medication_name, m.dosage, m.quantity]), [[mName, "1-0-1", 10]], "medications");
@@ -363,25 +375,25 @@ await step("POST /visits creates with treatments and medications", async () => {
   visitId = r.data.id;
 });
 await step("visit follow-up fields store and update independently", async () => {
-  const v = await call("POST", "/visits", { token: staff, json: { patient_id: patientId, visit_date: FAR, follow_up_required: true, follow_up_date: day(410), follow_up_notes: "Recheck" } });
+  const v = await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patientId, visit_date: FAR, follow_up_required: true, follow_up_date: day(410), follow_up_notes: "Recheck" } });
   eq([v.status, v.data.follow_up_required, v.data.follow_up_date, v.data.follow_up_notes], [201, true, day(410), "Recheck"], "create");
   const u = await call("PATCH", `/visits/${v.data.id}`, { token: staff, json: { follow_up_required: false } });
   eq([u.data.follow_up_required, u.data.follow_up_date], [false, day(410)], "update");
-  eq((await call("POST", "/visits", { token: staff, json: { patient_id: patientId, visit_date: FAR } })).data.follow_up_required, false, "default");
+  eq((await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patientId, visit_date: FAR } })).data.follow_up_required, false, "default");
 });
 await step("a visit linked to a scheduled appointment completes it", async () => {
   const a = await call("POST", "/appointments", { token: staff, json: { patient_id: patientId, scheduled_at: at("18:00"), duration_minutes: 30 } });
   scheduledApptId = a.data.id;
-  eq((await call("POST", "/visits", { token: staff, json: { patient_id: patientId, appointment_id: scheduledApptId, visit_date: FAR } })).status, 201, "visit");
+  eq((await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patientId, appointment_id: scheduledApptId, visit_date: FAR } })).status, 201, "visit");
   eq((await call("GET", `/appointments/${scheduledApptId}`, { token: staff })).data.status, "completed", "appointment");
 });
 await step("an appointment of another patient is refused (409)", async () => {
   const a = await call("POST", "/appointments", { token: staff, json: { patient_id: patient2Id, scheduled_at: at("19:00"), duration_minutes: 30 } });
-  eq((await call("POST", "/visits", { token: staff, json: { patient_id: patientId, appointment_id: a.data.id, visit_date: FAR } })).status, 409, "status");
+  eq((await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patientId, appointment_id: a.data.id, visit_date: FAR } })).status, 409, "status");
 });
 await step("unknown treatment id is 404 and nothing is saved", async () => {
   const before = (await call("GET", `/patients/${patient2Id}/visits`, { token: staff })).data.length;
-  const r = await call("POST", "/visits", { token: staff, json: { patient_id: patient2Id, visit_date: FAR, treatment_ids: ["00000000-0000-0000-0000-000000000000"] } });
+  const r = await call("POST", "/visits", { token: staff, json: { consent: CONSENT, patient_id: patient2Id, visit_date: FAR, treatment_ids: ["00000000-0000-0000-0000-000000000000"] } });
   eq(r.status, 404, "status");
   eq((await call("GET", `/patients/${patient2Id}/visits`, { token: staff })).data.length, before, "rolled back");
 });

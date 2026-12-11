@@ -124,6 +124,8 @@ export const visits = pgTable(
     followUpRequired: boolean("follow_up_required").notNull().default(false),
     followUpDate: date("follow_up_date", { mode: "string" }),
     followUpNotes: text("follow_up_notes"),
+    // Upper (U) / lower (L) tooth findings from the case sheet: tooth number and what was found.
+    dentalFindings: jsonb("dental_findings").$type<DentalFinding[]>().notNull().default(sql`'[]'::jsonb`),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),
@@ -224,6 +226,32 @@ export const visitPhotos = pgTable(
     index("ix_visit_photos_uploaded_at").on(t.uploadedAt),
   ],
 );
+
+export type DentalFinding = { arch: "U" | "L"; tooth: string | null; finding: string };
+
+/** The signed "Permission for dental procedure(s)" form, one per visit. */
+export const visitConsents = pgTable("visit_consents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  visitId: uuid("visit_id")
+    .notNull()
+    .unique()
+    .references(() => visits.id),
+  // "en" or "ta": the language the patient read and signed.
+  language: varchar("language", { length: 2 }).notNull(),
+  doctorName: varchar("doctor_name", { length: 150 }).notNull(),
+  procedures: text("procedures").notNull(),
+  signerName: varchar("signer_name", { length: 150 }).notNull(),
+  // Null when the patient signs personally; otherwise e.g. "Father", "Guardian".
+  signerRelationship: varchar("signer_relationship", { length: 50 }),
+  patientSignatureKey: varchar("patient_signature_key", { length: 500 }).notNull(),
+  dentistName: varchar("dentist_name", { length: 150 }).notNull(),
+  dentistSignatureKey: varchar("dentist_signature_key", { length: 500 }).notNull(),
+  dentistNotes: text("dentist_notes"),
+  signedAt: ts("signed_at").notNull().defaultNow(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => users.id),
+});
 
 export const prescriptions = pgTable("prescriptions", {
   id: uuid("id").primaryKey().defaultRandom(),

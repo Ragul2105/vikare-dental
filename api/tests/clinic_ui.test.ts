@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { appointments, whatsappMessages } from "../src/db/schema";
-import { createAdmin, createStaffUser, env, get, patch, post, testDb, useCleanDb } from "./helpers";
+import { consentPayload, createAdmin, createStaffUser, env, get, patch, post, testDb, useCleanDb } from "./helpers";
 
 useCleanDb();
 
@@ -79,8 +79,8 @@ describe("patient clinical fields", () => {
     const { admin, patient } = await setup();
     expect((await (await get(`/patients/${patient.id}`, admin.token)).json())).toMatchObject({ last_visit_date: null, doctor_name: null });
 
-    await post("/visits", { patient_id: patient.id, visit_date: "2026-01-05" }, admin.token);
-    await post("/visits", { patient_id: patient.id, visit_date: "2026-03-09" }, admin.token);
+    await post("/visits", { patient_id: patient.id, visit_date: "2026-01-05", consent: consentPayload() }, admin.token);
+    await post("/visits", { patient_id: patient.id, visit_date: "2026-03-09", consent: consentPayload() }, admin.token);
     const detail = await (await get(`/patients/${patient.id}`, admin.token)).json();
     expect(detail).toMatchObject({ last_visit_date: "2026-03-09", doctor_name: "Admin" });
     const list = await (await get("/patients", admin.token)).json();
@@ -94,14 +94,14 @@ describe("visit follow-up", () => {
     const created = await (
       await post(
         "/visits",
-        { patient_id: patient.id, visit_date: "2026-04-24", follow_up_required: true, follow_up_date: "2026-05-01", follow_up_notes: "Recheck" },
+        { patient_id: patient.id, visit_date: "2026-04-24", follow_up_required: true, follow_up_date: "2026-05-01", follow_up_notes: "Recheck", consent: consentPayload() },
         admin.token,
       )
     ).json();
     expect(created).toMatchObject({ follow_up_required: true, follow_up_date: "2026-05-01", follow_up_notes: "Recheck" });
     const updated = await (await patch(`/visits/${created.id}`, { follow_up_required: false }, admin.token)).json();
     expect(updated).toMatchObject({ follow_up_required: false, follow_up_date: "2026-05-01" });
-    const plain = await (await post("/visits", { patient_id: patient.id, visit_date: "2026-04-25" }, admin.token)).json();
+    const plain = await (await post("/visits", { patient_id: patient.id, visit_date: "2026-04-25", consent: consentPayload() }, admin.token)).json();
     expect(plain).toMatchObject({ follow_up_required: false, follow_up_date: null });
   });
 });

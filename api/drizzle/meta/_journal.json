@@ -15,6 +15,13 @@
       "when": 1793266093671,
       "tag": "0001_clinic_ui_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796659500439,
+      "tag": "0002_visit_consent_and_findings",
+      "breakpoints": true
     }
   ]
 }
