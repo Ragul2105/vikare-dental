@@ -1,7 +1,7 @@
 # Dental API (Hono on Cloudflare Workers)
 
-TypeScript port of `backend/` (FastAPI). It keeps the same `/api/v1` contract, so the Flutter app
-only needs a different `BASE_URL`.
+TypeScript port of the original FastAPI backend, which has since been removed from the repo. It
+keeps the same `/api/v1` contract, so the Flutter app only needs a different `BASE_URL`.
 
 | Piece | Choice |
 |---|---|
@@ -57,7 +57,7 @@ schema and migrations disagree.
 
 One-time setup:
 
-1. **Neon**: create a project (Postgres 17) and copy the **pooled** connection string.
+1. **Neon**: create a project (Postgres 18) and copy the **pooled** connection string.
 2. **R2**: create buckets `dental-files` (app files) and `dental-backups` (nightly dumps). Keep both private.
 3. `npx wrangler login`, then set the secrets:
    ```bash
@@ -86,8 +86,13 @@ To restore a backup:
 
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in dental-2026-10-28.dump.enc -out dental.dump
-pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" dental.dump
+pg_restore --clean --if-exists --no-owner --no-privileges -f - dental.dump \
+  | sed '/ SET (pg_attver=[0-9]*);$/d' \
+  | psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction
 ```
+
+Use the Postgres 18 client tools. The `sed` and `--no-privileges` drop Neon-only column settings and
+role grants, which a plain Postgres server rejects.
 
 Set an R2 lifecycle rule on `dental-backups` to expire objects after 30 days.
 

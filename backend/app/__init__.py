@@ -1,2 +1,0 @@
-"""Dental backend application package."""
-

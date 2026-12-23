@@ -16,7 +16,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           # pg_dump must be at least as new as the server, so run it from the official image.
-          docker run --rm -e DATABASE_URL postgres:17 sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner' > dental.dump
+          docker run --rm -e DATABASE_URL postgres:18 sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner' > dental.dump
           test -s dental.dump
       - name: Encrypt
         env:
